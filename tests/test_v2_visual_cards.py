@@ -22,7 +22,12 @@ import generate_v2_cards as gvc  # noqa: E402
 
 def _copy_required_receipts(dst: Path) -> None:
     dst.mkdir(parents=True, exist_ok=True)
-    for pattern in ("vast_*_receipt.json", "rtx3090_v2_dual_kld_receipt.json", "rtx3090_wikitext2_kld_receipt.json"):
+    for pattern in (
+        "vast_*_receipt.json",
+        "rtx3090_v2_dual_kld_receipt.json",
+        "rtx3090_wikitext2_kld_receipt.json",
+        "rtx3090_arm_e_100tps_finisher_receipt.json",
+    ):
         for src in RECEIPTS_DIR.glob(pattern):
             shutil.copy2(src, dst / src.name)
 
@@ -191,6 +196,9 @@ def test_generate_all_cards_zero_overlaps_zero_clips_and_honest_pending(tmp_path
         assert label in descriptions["card3"]
     assert "PENDING LIVE RECEIPT" not in descriptions["card3"]
     assert "Full BF16" not in descriptions["card3"]
+    for label in ("51.7", "79.4", "136.0", "209.1"):
+        assert label in descriptions["card4"]
+    assert "MTP-2 ON" not in descriptions["card4"]
 
     # With no Stage 3 eval receipts present, all 4 panels must remain honestly pending
     panels = result["bundle"].mainstream

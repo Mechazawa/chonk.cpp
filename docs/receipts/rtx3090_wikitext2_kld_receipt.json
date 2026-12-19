@@ -11,8 +11,8 @@
     "ctx": 512
   },
   "models": {
-    "bf16_mxfp4": "E:\\models\\bf16-mxfp4\\NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
-    "q8_trunk_mxfp4": "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+    "bf16_mxfp4": "<models>/NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
+    "q8_trunk_mxfp4": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
     "q8_trunk_mxfp4_sha256": "e79d2191f53f239f8e136d73a755d0cec24f28c12bf636005b4f5465d9cd474a"
   },
   "host_telemetry": {
@@ -38,15 +38,15 @@
   "passes": {
     "bf16_stock_ref": {
       "label": "bf16_stock_ref",
-      "exe": "C:\\local\\redacted",
+      "exe": "<local>/llama-perplexity.exe",
       "exe_sha256": "e47ac9266ec460a09d5026e1c6a8ca1a6e4f01f1e4973abca05583ed292fd96e",
-      "model": "E:\\models\\bf16-mxfp4\\NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
+      "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-perplexity.exe",
         "-m",
-        "E:\\models\\bf16-mxfp4\\NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
         "-f",
-        "E:\\models\\bench_cache\\wikitext-2-raw\\wiki.test.raw",
+        "<models>",
         "--chunks",
         "32",
         "-c",
@@ -77,7 +77,7 @@
         "--moe-cache-cpu-share",
         "0.00",
         "--kl-divergence-base",
-        "E:\\models\\kld_scratch\\bf16_stock_32c.kld"
+        "<models>"
       ],
       "env": {
         "LLAMA_NEMOCHONK_GDP3": "0",
@@ -94,15 +94,15 @@
     },
     "q8_stock_ref": {
       "label": "q8_stock_ref",
-      "exe": "C:\\local\\redacted",
+      "exe": "<local>/llama-perplexity.exe",
       "exe_sha256": "e47ac9266ec460a09d5026e1c6a8ca1a6e4f01f1e4973abca05583ed292fd96e",
-      "model": "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+      "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-perplexity.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "-f",
-        "E:\\models\\bench_cache\\wikitext-2-raw\\wiki.test.raw",
+        "<models>",
         "--chunks",
         "32",
         "-c",
@@ -133,7 +133,7 @@
         "--moe-cache-cpu-share",
         "0.00",
         "--kl-divergence-base",
-        "E:\\models\\kld_scratch\\q8_stock_32c.kld"
+        "<models>"
       ],
       "env": {
         "LLAMA_NEMOCHONK_GDP3": "0",
@@ -150,15 +150,15 @@
     },
     "kernel_fidelity_arme_vs_stock_q8": {
       "label": "kernel_fidelity_arme_vs_stock_q8",
-      "exe": "C:\\local\\redacted",
+      "exe": "<local>/llama-perplexity.exe",
       "exe_sha256": "5fe072705ecac30a845a96cf1f1706c4951978015f2d472fa90bd6bc075b43b3",
-      "model": "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+      "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-perplexity.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "-f",
-        "E:\\models\\bench_cache\\wikitext-2-raw\\wiki.test.raw",
+        "<models>",
         "--chunks",
         "32",
         "-c",
@@ -190,7 +190,7 @@
         "0.00",
         "--kl-divergence",
         "--kl-divergence-base",
-        "E:\\models\\kld_scratch\\q8_stock_32c.kld"
+        "<models>"
       ],
       "env": {
         "LLAMA_NEMOCHONK_GDP3": "compact",
@@ -221,15 +221,15 @@
     },
     "quant_and_kernel_arme_q8_vs_stock_bf16": {
       "label": "quant_and_kernel_arme_q8_vs_stock_bf16",
-      "exe": "C:\\local\\redacted",
+      "exe": "<local>/llama-perplexity.exe",
       "exe_sha256": "5fe072705ecac30a845a96cf1f1706c4951978015f2d472fa90bd6bc075b43b3",
-      "model": "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+      "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-perplexity.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "-f",
-        "E:\\models\\bench_cache\\wikitext-2-raw\\wiki.test.raw",
+        "<models>",
         "--chunks",
         "32",
         "-c",
@@ -261,7 +261,7 @@
         "0.00",
         "--kl-divergence",
         "--kl-divergence-base",
-        "E:\\models\\kld_scratch\\bf16_stock_32c.kld"
+        "<models>"
       ],
       "env": {
         "LLAMA_NEMOCHONK_GDP3": "compact",
@@ -291,5 +291,5 @@
       }
     }
   },
-  "signature_sha256": "54f7e8b85dde0f642304cb7cbd1ffe3da6e7c533c5c2cec8479d291eb067019c"
+  "signature_sha256": "91d4af8d3ef499ffa011f912950315090e3b0e394a2dba7a395dd2b9a2d8656f"
 }

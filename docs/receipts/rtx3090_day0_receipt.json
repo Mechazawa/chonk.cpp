@@ -19,7 +19,7 @@
   },
   "staged_binaries": {
     "baseline_35028": {
-      "dir": "C:\\local\\redacted",
+      "dir": "<local_dir>",
       "sha256": {
         "cublas64_13.dll": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da",
         "cublasLt64_13.dll": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f",
@@ -44,7 +44,7 @@
       }
     },
     "pr1_gdp3": {
-      "dir": "C:\\local\\redacted",
+      "dir": "<local_dir>",
       "sha256": {
         "cublas64_13.dll": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da",
         "cublasLt64_13.dll": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f",
@@ -69,7 +69,7 @@
       }
     },
     "pr1_gdp3_nofastmath": {
-      "dir": "C:\\local\\redacted",
+      "dir": "<local_dir>",
       "sha256": {
         "cublas64_13.dll": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da",
         "cublasLt64_13.dll": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f",
@@ -93,7 +93,7 @@
       }
     },
     "pr1_plus_pr2_dsa8k": {
-      "dir": "C:\\local\\redacted",
+      "dir": "<local_dir>",
       "sha256": {
         "cublas64_13.dll": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da",
         "cublasLt64_13.dll": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f",
@@ -179,5 +179,5 @@
     "dsa_baseline.log": "d350ed1cc21bbc7fb9ac2b4bf505b72a61c7540a7489edbefaef975361088a3f",
     "dsa_patched.log": "10a7fb43be4097fd437b0be9a70ad225c75720504391a1ab5effccf517d127d9"
   },
-  "signature_sha256": "60e00482068c32ae29bdf2397b285973a10f3c89746a2e150f6fab7bc8d6d038"
+  "signature_sha256": "53af8994e55afc31a5b410ee2c4dfc1996ecf643a2c452802ef9d573138d9a12"
 }

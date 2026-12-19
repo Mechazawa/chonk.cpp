@@ -9,7 +9,7 @@ Drop-in README section and "Open in Colab" badge snippet for our Day-1 `Mistral 
 Replace `<OWNER>/<REPO>` and the notebook path (e.g. `notebooks/colab_g4_nemochonk_nano.ipynb`) with your public v1.0 repository coordinates before publishing:
 
 ```markdown
-[![Open In Colab (G4 96GB)](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/<OWNER>/<REPO>/blob/main/notebooks/colab_g4_nemochonk_nano.ipynb)
+[![Open In Colab (G4 96GB)](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/V3sr/chonk.cpp/blob/main/release_bundle/colab_g4_nemochonk_nano.ipynb)
 ```
 
 ---
@@ -18,7 +18,7 @@ Replace `<OWNER>/<REPO>` and the notebook path (e.g. `notebooks/colab_g4_nemocho
 
 ### Run `NemoChonk-Nano-95B-A7B` Live on Google Colab G4 (96 GB VRAM)
 
-[![Open In Colab (G4 96GB)](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/<OWNER>/<REPO>/blob/main/notebooks/colab_g4_nemochonk_nano.ipynb)
+[![Open In Colab (G4 96GB)](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/V3sr/chonk.cpp/blob/main/release_bundle/colab_g4_nemochonk_nano.ipynb)
 
 `mistralai/NemoChonk-Nano-95B-A7B-Preview` (revision `9cd610c3f4de49ebdaed5ca745acee74757713d6`, 95.2B total / 6.7B active, MXFP8 trunk + packed MXFP4 routed experts, ~58 GiB weights) fits **entirely inside VRAM** on a single **Google Colab G4 (`RTX PRO 6000 Blackwell`, `sm_120`, 96 GB)** with **~38 GB of headroom** left for long-context KV cache (`128K-256K`), DSA indexer tables, and activations.
 

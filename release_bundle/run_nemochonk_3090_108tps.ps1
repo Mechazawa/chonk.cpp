@@ -2,7 +2,7 @@
 .SYNOPSIS
 Run chonk.cpp v1.1 on one RTX 3090 with Q8_0-MXFP4 and MTP-2.
 .EXAMPLE
-.\run_nemochonk_3090_108tps.ps1 -BinDir .\bin -ModelRoot ./models -Q6K
+.\run_nemochonk_3090_108tps.ps1 -BinDir .\bin -ModelRoot .\models -Q6K
 #>
 param(
     [Parameter(Mandatory = $true)][string]$BinDir,

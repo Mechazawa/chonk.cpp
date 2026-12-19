@@ -17,11 +17,11 @@
     "k2_reuse": 0,
     "c3_target_argmax": true
   },
-  "round3a_receipt": "C:\\local\\redacted",
-  "round3a_receipt_sha256": "67ea949dcf2961e3b8d49b4438a14dc3e63b79475f11e3e6baf17295955f33c1",
+  "round3a_receipt": "<local>/rtx3090_v2_round3_receipt.json",
+  "round3a_receipt_sha256": "c06a43c3b53d96d94b4af16d0975d6d74c38e9f1a774d6098dfa3621092647b5",
   "quality_anchor": {
-    "kld_receipt": "C:\\local\\redacted",
-    "kld_receipt_sha256": "55c4fd461e4b77b760ee7599878b1e1a6accaa408eed924c79316e2328e02555",
+    "kld_receipt": "<local>/rtx3090_v2_dual_kld_receipt.json",
+    "kld_receipt_sha256": "977b1e87145cdf113edd29a4aa552379ba1dbabab55ab304cc2dfbcb88c9e7e6",
     "q8_0_vs_stock_bf16": {
       "ppl_q": 5.74559,
       "ppl_q_stderr": 0.154721,
@@ -633,9 +633,9 @@
           "fitt": 4096,
           "log": "chonk_v2_q6k-ctx32768-fitt4096.log",
           "command": [
-            "C:\\local\\redacted",
+            "<local>/llama-server.exe",
             "-m",
-            "E:\\models\\q6k_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf",
+            "<models>/NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf",
             "--host",
             "127.0.0.1",
             "--port",
@@ -680,7 +680,7 @@
             "--spec-type",
             "draft-mtp",
             "--spec-draft-model",
-            "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf",
+            "<models>/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf",
             "--spec-draft-n-max",
             "2",
             "--spec-draft-sampling",
@@ -718,7 +718,6 @@
             "LLAMA_GDP3_VEC": "0",
             "LLAMA_TARGET_GREEDY_ARGMAX": "1"
           },
-          "luid": "luid_0x00000000_0x00016879_phys_0",
           "idle": 94343168,
           "shared_delta_mib": 47422.05859375,
           "vram_used_mib": 22070.76953125,
@@ -778,5 +777,5 @@
       }
     }
   },
-  "signature_sha256": "6c2456737b463b0a05bb47479b98769b5c0c653246b6ac4e107c69fc3c68ee20"
+  "signature_sha256": "da84a9ff8c3918aa8939a4d13a94910bfed8240942fafef73fb4eabb2662260c"
 }

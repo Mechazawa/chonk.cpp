@@ -297,20 +297,36 @@ def test_install_ps1_has_install_dir_guard() -> None:
 
 
 def test_public_repo_hygiene_no_local_paths_or_internal_queues() -> None:
-    """Block personal scratch paths, internal social queues, and raw GPQA Q&A from git-tracked files."""
+    """Block personal scratch paths, machine LUIDs, internal queues, and raw GPQA Q&A from tracked files."""
+    import json
+
     tracked = subprocess.check_output(
         ["git", "-C", str(ROOT), "ls-files"], text=True
     ).splitlines()
-    scratch_rx = re.compile(r"\.t3[/\\]scr" + r"atch|C:[/\\]Users[/\\]An" + r"dy", re.I)
+    scratch_rx = re.compile(
+        r"\.t3[/\\]+scr" + r"atch|C:[/\\]+Users[/\\]+An" + r"dy|E:[/\\]+mod" + r"els[/\\]+nemochonk",
+        re.I,
+    )
     queue_name = "SIGNAL_" + "ROLLOUT_QUEUE"
     gpqa_qa_rx = re.compile(r'"correct_an' + r'swer"\s*:|"gold_let' + r'ter"\s*:')
+
+    def _scan_json(obj: object, rel: str, violations: list[str]) -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if str(k).lower() == "luid":
+                    violations.append(f"{rel}: machine-local luid field")
+                _scan_json(v, rel, violations)
+        elif isinstance(obj, list):
+            for item in obj:
+                _scan_json(item, rel, violations)
+        elif isinstance(obj, str):
+            if scratch_rx.search(obj):
+                violations.append(f"{rel}: personal local/scratch path in JSON string")
 
     violations: list[str] = []
     for rel in tracked:
         assert queue_name not in rel, f"Internal queue file must never be tracked: {rel}"
-        if rel.startswith(("release_bundle/", "docs/receipts/rtx3090_")) or rel.endswith(
-            (".png", ".gif", ".jpg", ".ico", ".pdf")
-        ):
+        if rel.endswith((".png", ".gif", ".jpg", ".ico", ".pdf", ".mp4")):
             continue
         p = ROOT / rel
         if not p.is_file():
@@ -322,4 +338,9 @@ def test_public_repo_hygiene_no_local_paths_or_internal_queues() -> None:
             violations.append(f"{rel}: internal queue reference")
         if rel.startswith("docs/receipts/") and gpqa_qa_rx.search(txt):
             violations.append(f"{rel}: raw GPQA Q&A fields in public receipt")
+        if rel.endswith(".json"):
+            try:
+                _scan_json(json.loads(txt), rel, violations)
+            except json.JSONDecodeError:
+                pass
     assert not violations, "Public-repo hygiene violations:\n" + "\n".join(violations)

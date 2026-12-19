@@ -5,12 +5,12 @@
   "selected_suites": [
     "kld"
   ],
-  "bin_dir": "C:\\local\\redacted",
-  "model": "E:\\models\\q6k_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf",
+  "bin_dir": "<local_dir>",
+  "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf",
   "alt_model": null,
   "vram_cap_model": null,
-  "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf",
-  "wave1_receipt": "C:\\local\\redacted",
+  "draft": "<models>/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf",
+  "wave1_receipt": "<local>/rtx3090_v2_wave1_trunk_mtp_receipt.json",
   "allow_missing_wave1": true,
   "host_telemetry": {
     "pre": {
@@ -32,7 +32,7 @@
   },
   "suites": {
     "kld": {
-      "model": "E:\\models\\q6k_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf",
+      "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf",
       "rc": 0,
       "wall_ms": 93363.48,
       "metrics": {
@@ -58,8 +58,8 @@
       "generated_base": {
         "rc": 0,
         "wall_ms": 244656.17,
-        "model": "E:\\models\\bf16-mxfp4\\NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
-        "bin_dir": "C:\\local\\redacted",
+        "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-BF16-MXFP4-00001-of-00002.gguf",
+        "bin_dir": "<local_dir>",
         "kld_base_bytes": 4278320916,
         "metrics": {
           "ppl": 5.7375,
@@ -70,7 +70,7 @@
         "log_sha256": "f9f42ebe83d1988d36eb2290070fa567a0e418f18b9ecf2aa46d86ae26e50e3b"
       },
       "alt": {
-        "model": "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "rc": 0,
         "wall_ms": 95728.51,
         "metrics": {
@@ -96,5 +96,5 @@
       }
     }
   },
-  "signature_sha256": "57ca76147cfb11e61b755a19c8297cc7f953bb5fdf276a55c773f6b03a436768"
+  "signature_sha256": "52a329338679731ab472a96cb3d0fc958c75bfe5c7f76687263923e01cba30e8"
 }

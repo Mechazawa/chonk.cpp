@@ -4,12 +4,12 @@
   "created": "2026-12-18T06:14:08.300351+00:00",
   "prompt": "Write a Python function that merges overlapping closed intervals. Include tests.\n\ndef merge(intervals):\n",
   "expected_arm_c_greedy_sha256": "0ddeec22439e152d50d3da3d7cc522812427dc7c9bbfafd55de7ec278824f3e7",
-  "abc_receipt_sha256": "586a0e36c86ac35d74d3a3ee93ab7b4e4b0f9fcddb2bef0a2196b2dc4958760b",
-  "model": "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+  "abc_receipt_sha256": "fc83c802d94457b74c3a0cf081e29d643eb888dbf4098dbcbab3840765157447",
+  "model": "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
   "model_sha256": "e79d2191f53f239f8e136d73a755d0cec24f28c12bf636005b4f5465d9cd474a",
-  "draft_q4km": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+  "draft_q4km": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
   "draft_q4km_sha256": "4e01dd643d5f9478b39dc9173626c9996c95b2da68294ea84653f998831aa522",
-  "draft_q8": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
+  "draft_q8": "<models>/mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
   "draft_q8_sha256": "e4387a341d937e84f56a32195fe7e0015b1b3ff85e9a6a7c55d927c4c4f649f2",
   "max_vram_mib": 22528.0,
   "max_shared_mib": 56000.0,
@@ -50,9 +50,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -98,7 +98,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 57221120,
       "shared_delta_mib": 47321.8984375,
       "vram_used_mib": 22328.96875,
@@ -160,9 +159,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -209,7 +208,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 50823168,
       "shared_delta_mib": 47331.25390625,
       "vram_used_mib": 22352.6484375,
@@ -264,9 +262,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -313,7 +311,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 54235136,
       "shared_delta_mib": 47323.22265625,
       "vram_used_mib": 22352.58984375,
@@ -355,7 +352,7 @@
     {
       "label": "d1-q4km-cmoed-n1-fit-m3072",
       "log": "003-d1-q4km-cmoed-n1-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -367,9 +364,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -412,7 +409,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "1",
         "--spec-draft-sampling",
@@ -428,7 +425,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 49225728,
       "shared_delta_mib": 47495.953125,
       "vram_used_mib": 22511.40625,
@@ -477,7 +473,7 @@
     {
       "label": "d1-q4km-cmoed-n2",
       "log": "004-d1-q4km-cmoed-n2.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "10734",
@@ -490,9 +486,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -536,7 +532,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -552,7 +548,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 56913920,
       "shared_delta_mib": 47461.16015625,
       "vram_used_mib": 22471.31640625,
@@ -594,7 +589,7 @@
     {
       "label": "d1-q4km-cmoed-n3",
       "log": "005-d1-q4km-cmoed-n3.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "10734",
@@ -607,9 +602,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -653,7 +648,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "3",
         "--spec-draft-sampling",
@@ -669,7 +664,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 54374400,
       "shared_delta_mib": 47491.421875,
       "vram_used_mib": 22453.0859375,
@@ -711,7 +705,7 @@
     {
       "label": "d2-q8-cmoed-n2-fit-m3072",
       "log": "006-d2-q8-cmoed-n2-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -723,9 +717,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -768,7 +762,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -784,7 +778,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53567488,
       "shared_delta_mib": 47492.20703125,
       "vram_used_mib": 22449.1484375,
@@ -833,7 +826,7 @@
     {
       "label": "d2b-q4km-cmoed-ub2048-n2-fit-m3072",
       "log": "007-d2b-q4km-cmoed-ub2048-n2-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -845,9 +838,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -890,7 +883,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -906,7 +899,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53403648,
       "shared_delta_mib": 46838.1875,
       "vram_used_mib": 22451.86328125,
@@ -955,7 +947,7 @@
     {
       "label": "d3-q4km-gpumoe-n2-fit-m3072",
       "log": "008-d3-q4km-gpumoe-n2-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -967,9 +959,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1012,7 +1004,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -1027,7 +1019,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53600256,
       "shared_delta_mib": 47926.75,
       "vram_used_mib": 22457.99609375,
@@ -1076,7 +1067,7 @@
     {
       "label": "winner-cold-0",
       "log": "009-winner-cold-0.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "9916",
@@ -1089,9 +1080,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1135,7 +1126,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -1150,7 +1141,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 46215168,
       "shared_delta_mib": 47995.21875,
       "vram_used_mib": 22447.234375,
@@ -1192,7 +1182,7 @@
     {
       "label": "winner-cold-1",
       "log": "010-winner-cold-1.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "9916",
@@ -1205,9 +1195,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1251,7 +1241,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -1266,7 +1256,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53395456,
       "shared_delta_mib": 47927.55078125,
       "vram_used_mib": 22506.24609375,
@@ -1308,7 +1297,7 @@
     {
       "label": "winner-cold-2",
       "log": "011-winner-cold-2.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "9916",
@@ -1321,9 +1310,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1367,7 +1356,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -1382,7 +1371,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53800960,
       "shared_delta_mib": 47925.94921875,
       "vram_used_mib": 22470.2734375,
@@ -1438,9 +1426,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1486,7 +1474,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 57221120,
       "shared_delta_mib": 47321.8984375,
       "vram_used_mib": 22328.96875,
@@ -1548,9 +1535,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1597,7 +1584,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 50823168,
       "shared_delta_mib": 47331.25390625,
       "vram_used_mib": 22352.6484375,
@@ -1652,9 +1638,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1701,7 +1687,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 54235136,
       "shared_delta_mib": 47323.22265625,
       "vram_used_mib": 22352.58984375,
@@ -1743,7 +1728,7 @@
     "d1_q4km_cmoed_n1_cs00": {
       "label": "d1-q4km-cmoed-n1-fit-m3072",
       "log": "003-d1-q4km-cmoed-n1-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -1755,9 +1740,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1800,7 +1785,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "1",
         "--spec-draft-sampling",
@@ -1816,7 +1801,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 49225728,
       "shared_delta_mib": 47495.953125,
       "vram_used_mib": 22511.40625,
@@ -1865,7 +1849,7 @@
     "d1_q4km_cmoed_n2": {
       "label": "d1-q4km-cmoed-n2",
       "log": "004-d1-q4km-cmoed-n2.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "10734",
@@ -1878,9 +1862,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -1924,7 +1908,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -1940,7 +1924,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 56913920,
       "shared_delta_mib": 47461.16015625,
       "vram_used_mib": 22471.31640625,
@@ -1982,7 +1965,7 @@
     "d1_q4km_cmoed_n3": {
       "label": "d1-q4km-cmoed-n3",
       "log": "005-d1-q4km-cmoed-n3.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "10734",
@@ -1995,9 +1978,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2041,7 +2024,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "3",
         "--spec-draft-sampling",
@@ -2057,7 +2040,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 54374400,
       "shared_delta_mib": 47491.421875,
       "vram_used_mib": 22453.0859375,
@@ -2099,7 +2081,7 @@
     "d2_q8_cmoed_n2": {
       "label": "d2-q8-cmoed-n2-fit-m3072",
       "log": "006-d2-q8-cmoed-n2-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -2111,9 +2093,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2156,7 +2138,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q8_0-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -2172,7 +2154,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53567488,
       "shared_delta_mib": 47492.20703125,
       "vram_used_mib": 22449.1484375,
@@ -2221,7 +2202,7 @@
     "d2b_q4km_cmoed_ub2048_n2": {
       "label": "d2b-q4km-cmoed-ub2048-n2-fit-m3072",
       "log": "007-d2b-q4km-cmoed-ub2048-n2-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -2233,9 +2214,9 @@
       "draft_cmoed": true,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2278,7 +2259,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -2294,7 +2275,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53403648,
       "shared_delta_mib": 46838.1875,
       "vram_used_mib": 22451.86328125,
@@ -2343,7 +2323,7 @@
     "d3_q4km_gpumoe_n2": {
       "label": "d3-q4km-gpumoe-n2-fit-m3072",
       "log": "008-d3-q4km-gpumoe-n2-fit-m3072.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-fit",
         "-fitt",
@@ -2355,9 +2335,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2400,7 +2380,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -2415,7 +2395,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53600256,
       "shared_delta_mib": 47926.75,
       "vram_used_mib": 22457.99609375,
@@ -2464,7 +2443,7 @@
   },
   "winner": {
     "source_label": "d3-q4km-gpumoe-n2-fit-m3072",
-    "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+    "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
     "depth": 2,
     "ubatch": 8192,
     "draft_ubatch": 512,
@@ -2491,7 +2470,7 @@
     {
       "label": "winner-cold-0",
       "log": "009-winner-cold-0.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "9916",
@@ -2504,9 +2483,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2550,7 +2529,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -2565,7 +2544,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 46215168,
       "shared_delta_mib": 47995.21875,
       "vram_used_mib": 22447.234375,
@@ -2607,7 +2585,7 @@
     {
       "label": "winner-cold-1",
       "log": "010-winner-cold-1.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "9916",
@@ -2620,9 +2598,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2666,7 +2644,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -2681,7 +2659,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53395456,
       "shared_delta_mib": 47927.55078125,
       "vram_used_mib": 22506.24609375,
@@ -2723,7 +2700,7 @@
     {
       "label": "winner-cold-2",
       "log": "011-winner-cold-2.log",
-      "draft": "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+      "draft": "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
       "cache_args": [
         "--moe-cache-mib",
         "9916",
@@ -2736,9 +2713,9 @@
       "draft_cmoed": false,
       "n_requests": 3,
       "command": [
-        "C:\\local\\redacted",
+        "<local>/llama-server.exe",
         "-m",
-        "E:\\models\\q8_trunk_mxfp4\\NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
+        "<models>/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf",
         "--host",
         "127.0.0.1",
         "--port",
@@ -2782,7 +2759,7 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-model",
-        "E:\\models\\mtp_quant\\mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
+        "<models>/mtp-NemoChonk-Nano-Q4_K_M-MXFP4.gguf",
         "--spec-draft-n-max",
         "2",
         "--spec-draft-sampling",
@@ -2797,7 +2774,6 @@
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_NEMOCHONK_MOE_PREFETCH": "1"
       },
-      "luid": "luid_0x00000000_0x00016879_phys_0",
       "idle": 53800960,
       "shared_delta_mib": 47925.94921875,
       "vram_used_mib": 22470.2734375,
@@ -2839,5 +2815,5 @@
   ],
   "best_cpu_share_nomtp": 0.0,
   "chosen_mtp_cpu_share": 0.0,
-  "signature_sha256": "0efd9490178daf34ce8c4b543a9bf640f12c68b1de31073c360728bb21c4870e"
+  "signature_sha256": "b96e6afea31670a96277ce1c2ae215c719677a29920b9fb328cd26b759cc7ca7"
 }

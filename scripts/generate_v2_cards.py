@@ -278,6 +278,7 @@ class VerifiedBundle:
     stock_3090_filename: str | None = None
     rtx3090_8u_nodraft_tps: float | None = None
     rtx3090_8u_nodraft_filename: str | None = None
+    rtx3090_concurrency: list[tuple[int, float, float, float]] = field(default_factory=list)
     v1_matrix: list[V1MatrixRow] = field(default_factory=list)
     v1_matrix_filename: str | None = None
 
@@ -644,9 +645,23 @@ def load_verified_bundle(receipt_dir: Path, *, require_live: bool = True) -> Ver
 
     rtx3090_8u_nodraft = None
     rtx3090_8u_fn = None
+    rtx3090_conc: list[tuple[int, float, float, float]] = []
     fin_path = receipt_dir / "rtx3090_arm_e_100tps_finisher_receipt.json"
     if fin_path in receipts:
-        mu8 = receipts[fin_path].get("bonus", {}).get("multiuser", {}).get("8", {})
+        mu_all = receipts[fin_path].get("bonus", {}).get("multiuser", {})
+        for u_key in ("1", "2", "4", "8"):
+            slot = mu_all.get(u_key)
+            if isinstance(slot, dict) and slot.get("status") == "ok" and "aggregate_wall_tps" in slot:
+                users = _count(slot.get("users"), f"mu_users_{u_key}")
+                wall_s = _positive(slot.get("wall_seconds"), f"mu_wall_{u_key}")
+                agg = _positive(slot.get("aggregate_wall_tps"), f"mu_agg_{u_key}")
+                if abs((users * 128.0 / wall_s) - agg) > 0.5:
+                    raise ReceiptVerificationError(f"Inconsistent multiuser aggregate rate for {u_key} users")
+                mc = slot.get("moe_cache_stats", {})
+                hit_pct = float(mc.get("hit_rate_pct", 0.0))
+                h2d_mib = float(mc.get("h2d_mib_per_tok", 0.0))
+                rtx3090_conc.append((users, agg, hit_pct, h2d_mib))
+        mu8 = mu_all.get("8", {})
         if "aggregate_wall_tps" in mu8:
             rtx3090_8u_nodraft = _positive(mu8["aggregate_wall_tps"], "rtx3090_8u_nodraft")
             rtx3090_8u_fn = fin_path.name
@@ -694,6 +709,7 @@ def load_verified_bundle(receipt_dir: Path, *, require_live: bool = True) -> Ver
         stock_3090_filename=stock_fn,
         rtx3090_8u_nodraft_tps=rtx3090_8u_nodraft,
         rtx3090_8u_nodraft_filename=rtx3090_8u_fn,
+        rtx3090_concurrency=rtx3090_conc,
         v1_matrix=v1_matrix,
         v1_matrix_filename=v1_matrix_fn,
     )
@@ -1271,92 +1287,82 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
 
 
 def render_card4_multiuser(bundle: VerifiedBundle, out_path: Path) -> dict[str, int]:
-    """Card 4: Single unified zero-baseline 8-user wall-clock serving chart (aggregate + tok/s/user)."""
+    """Card 4: RTX 3090 concurrent serving scaling (1 -> 2 -> 4 -> 8 requests)."""
+    c = EditorialCanvas("RTX 3090 concurrent serving", DARK)
+    p = c.p
+
+    if len(bundle.rtx3090_concurrency) >= 4 and bundle.rtx3090_8u_nodraft_filename:
+        series = sorted(bundle.rtx3090_concurrency, key=lambda row: row[0])
+        sources = {bundle.rtx3090_8u_nodraft_filename: bundle.digests[bundle.rtx3090_8u_nodraft_filename]}
+        u1, agg1, _, h2d1 = series[0]
+        u8, agg8, hit8, h2d8 = series[-1]
+        scale_x = agg8 / agg1
+
+        c.masthead("RTX 3090 CONCURRENT SERVING · NEMOCHONK 95B (Q8_0-MXFP4)", tag="04/04")
+        c.hero(
+            f"{agg8:.1f}",
+            f"{u8} concurrent requests · {scale_x:.2f}× over 1 user",
+            f"128 output tokens each · PCIe drops {h2d1:.0f} → {h2d8:.1f} MiB/tok",
+            unit="tok/s",
+        )
+
+        bar_l, bar_r = 340.0, 1280.0
+        axis_max = 250.0
+        scale = (bar_r - bar_l) / axis_max
+        chart_top, chart_bot = 365.0, 870.0
+        for tick in range(0, 251, 50):
+            tx = bar_l + tick * scale
+            c.vgrid(tx, chart_top, chart_bot, color=AXIS_COLOR if tick == 0 else GRID_COLOR)
+            c.text(f"{tick}", tx - 44, tx + 44, chart_bot + 26, 30, p.muted, style="mono", align="center")
+
+        y_cur = chart_top + 66.0
+        row_step = 114.0
+        for users, agg, hit_pct, h2d_mib in series:
+            is_top = users == u8
+            lbl = "1 request" if users == 1 else f"{users} requests"
+            c.text(lbl, MARGIN, bar_l - 22, y_cur, 34, p.accent if is_top else p.ink, style="bold" if is_top else "body")
+            bw = max(8.0, agg * scale)
+            c.flat_bar(
+                bar_l, y_cur - 22, bar_l + bw, y_cur + 22,
+                p.accent if is_top else p.comparison,
+                highlight_edge=is_top,
+                name=f"RTX3090_np{users}",
+            )
+            detail = f"{agg:.1f} tok/s ({h2d_mib:.0f} MiB/tok · {hit_pct:.1f}%)"
+            c.text(detail, bar_l + bw + 18, RIGHT, y_cur, 30, p.accent if is_top else p.ink, style="bold" if is_top else "body")
+            y_cur += row_step
+
+        c.footer("RTX 3090 24 GB · Wall-clock aggregate (incl. prompt) · 49.7 GiB")
+        return c.save(out_path, sources)
+
+    # Fallback when only Vast multi-GPU receipts are present (minimal test fixtures)
     entries = sorted(bundle.multigpu, key=lambda gpu: (gpu.vram_gb, gpu.wall_8u_tps, gpu.short_name))
     sources = {g.filename: bundle.digests[g.filename] for g in entries}
-    if bundle.pro6000_wall_8u_tps is not None and bundle.pro6000_filename:
-        sources[bundle.pro6000_filename] = bundle.digests[bundle.pro6000_filename]
-    if bundle.rtx3090_8u_nodraft_tps is not None and bundle.rtx3090_8u_nodraft_filename:
-        sources[bundle.rtx3090_8u_nodraft_filename] = bundle.digests[bundle.rtx3090_8u_nodraft_filename]
-
-    c = EditorialCanvas("8-user serving", DARK)
-    p = c.p
-    model_title = entries[-1].model
-    c.masthead(f"CONCURRENT SERVING · {model_title.upper()} · 8 SIMULTANEOUS USERS", tag="04/04")
-
-    if bundle.pro6000_wall_8u_tps is not None:
-        cold_s = f"{bundle.pro6000_cold_8u_tps:.1f} cold → " if bundle.pro6000_cold_8u_tps else ""
-        c.hero(
-            f"{bundle.pro6000_wall_8u_tps:.1f}",
-            f"PRO 6000 Max-Q · {bundle.pro6000_wall_8u_tps / 8.0:.1f} tok/s/user",
-            f"{cold_s}{bundle.pro6000_wall_8u_tps:.1f} warm (8×256) · offload 23.5–167.6",
-            unit="tok/s",
-        )
-    else:
-        peak = max(entries, key=lambda g: g.wall_8u_tps)
-        c.hero(
-            f"{peak.wall_8u_tps:.1f}",
-            f"{peak.short_name} · {peak.wall_8u_tps / 8.0:.1f} tok/s/user",
-            "Wall-clock aggregate = total output tokens ÷ wave elapsed",
-            unit="tok/s",
-        )
-
-    # Single unified zero-baseline horizontal chart (NO mismatched panel scales, NO duplicate 3090!)
-    bar_l, bar_r = 538.0, 1520.0
-    max_val = max(
-        max(g.wall_8u_tps for g in entries),
-        bundle.pro6000_wall_8u_tps or 0.0,
+    peak = max(entries, key=lambda g: g.wall_8u_tps)
+    c.masthead("CONCURRENT SERVING · 8 SIMULTANEOUS REQUESTS", tag="04/04")
+    c.hero(
+        f"{peak.wall_8u_tps:.1f}",
+        f"{peak.short_name} · {peak.wall_8u_tps / 8.0:.1f} tok/s/user",
+        "Wall-clock aggregate = total output tokens ÷ elapsed time",
+        unit="tok/s",
     )
-    axis_max = float(((int(max_val) // 100) + 1) * 100) if max_val > 250 else float(((int(max_val) // 50) + 1) * 50)
+    bar_l, bar_r = 538.0, 1520.0
+    axis_max = float(((int(peak.wall_8u_tps) // 50) + 1) * 50)
     scale = (bar_r - bar_l) / axis_max
-
-    chart_top = 350.0
-    chart_bot = 898.0
-    tick_step = 150 if axis_max >= 600 else 50
-    for tick in range(0, int(axis_max) + 1, tick_step):
+    chart_top, chart_bot = 365.0, 880.0
+    for tick in range(0, int(axis_max) + 1, 50):
         tx = bar_l + tick * scale
         c.vgrid(tx, chart_top, chart_bot, color=AXIS_COLOR if tick == 0 else GRID_COLOR)
         c.text(f"{tick}", tx - 44, tx + 44, chart_bot + 24, 30, p.muted, style="mono", align="center")
-
-    y_cur = chart_top + 28.0
-    if bundle.pro6000_wall_8u_tps is not None:
-        c.text("PRO 6000 (Warm)", MARGIN, 412, y_cur, 33, p.accent)
-        c.text("96 GB", 416, bar_l - 14, y_cur, 30, p.muted, style="mono", align="right")
-        w_pw = max(6.0, bundle.pro6000_wall_8u_tps * scale)
-        c.flat_bar(bar_l, y_cur - 17, bar_l + w_pw, y_cur + 17, p.accent, highlight_edge=True, name="PRO6000_warm8")
-        c.text(f"{bundle.pro6000_wall_8u_tps:.1f}  ({bundle.pro6000_wall_8u_tps / 8.0:.1f}/user)",
-               bar_l + w_pw + 14, RIGHT, y_cur, 32, p.accent)
-        y_cur += 56.0
-
-        if bundle.pro6000_cold_8u_tps is not None:
-            c.text("PRO 6000 (Cold)", MARGIN, 412, y_cur, 33, p.ink, style="body")
-            c.text("96 GB", 416, bar_l - 14, y_cur, 30, p.muted, style="mono", align="right")
-            w_pc = max(6.0, bundle.pro6000_cold_8u_tps * scale)
-            c.flat_bar(bar_l, y_cur - 17, bar_l + w_pc, y_cur + 17, p.comparison, name="PRO6000_cold8")
-            c.text(f"{bundle.pro6000_cold_8u_tps:.1f}  ({bundle.pro6000_cold_8u_tps / 8.0:.1f}/user)",
-                   bar_l + w_pc + 14, RIGHT, y_cur, 32, p.muted, style="body")
-            y_cur += 44.0
-
-        c.hgrid(MARGIN, RIGHT, y_cur, color=AXIS_COLOR, dashed=True)
-        c.text("PCIe-OFFLOADED SWEEP (LINUX v1.1 · 8×128 TOK · MTP-2 ON)", MARGIN, RIGHT, y_cur + 26, 30, p.muted, style="mono")
-        y_cur += 68.0
-
-    row_step = 56.0 if bundle.pro6000_wall_8u_tps is not None else 78.0
+    y_cur = chart_top + 46.0
     for g in entries:
         c.text(g.short_name, MARGIN, 412, y_cur, 33, p.ink, style="body")
         c.text(f"{g.vram_gb} GB", 416, bar_l - 14, y_cur, 30, p.muted, style="mono", align="right")
         bw = max(6.0, g.wall_8u_tps * scale)
         c.flat_bar(bar_l, y_cur - 15, bar_l + bw, y_cur + 15, p.accent, name=f"MU8_{g.short_name}")
-        c.text(f"{g.wall_8u_tps:.1f}  ({g.wall_8u_tps / 8.0:.1f}/user)",
-               bar_l + bw + 14, RIGHT, y_cur, 31, p.ink, style="body")
-        y_cur += row_step
-
-    nodraft_note = (
-        f"Win11 RTX 3090 no-drafts (8×128): {bundle.rtx3090_8u_nodraft_tps:.1f} tok/s ({bundle.rtx3090_8u_nodraft_tps / 8.0:.1f}/u)"
-        if bundle.rtx3090_8u_nodraft_tps is not None
-        else "Wall-clock aggregate = total output tokens ÷ wave elapsed"
-    )
-    c.footer(nodraft_note)
+        c.text(f"{g.wall_8u_tps:.1f}  ({g.wall_8u_tps / 8.0:.1f}/user)", bar_l + bw + 14, RIGHT, y_cur, 31, p.ink, style="body")
+        y_cur += 78.0
+    c.footer("Wall-clock aggregate = total output tokens ÷ elapsed time")
     return c.save(out_path, sources)
 
 
