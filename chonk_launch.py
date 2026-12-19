@@ -752,6 +752,7 @@ def build_launch_env(
     gpu_index: int | None = 0,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
+    disk_stream: bool = False,
 ) -> dict[str, str]:
     if profile.backend == "vulkan":
         return {
@@ -782,6 +783,11 @@ def build_launch_env(
 
     if model_family == "nemochonk":
         env["LLAMA_NEMOCHONK_GDP3"] = "compact"
+
+    if disk_stream:
+        # Direct I/O would bypass the page cache, which is the RAM tier in this mode.
+        env["LLAMA_MOE_CACHE_DIRECT_IO"] = "0"
+        env["LLAMA_MOE_CACHE_WILLNEED"] = "1"
 
     if profile.use_moe_cache_fit:
         env["LLAMA_MOE_CACHE_FILL_CTAS"] = str(profile.fill_ctas)
@@ -815,6 +821,7 @@ def build_server_cmd(
     spec_depth: int | None = None,
     cache_mib: int = 0,
     jinja: bool = False,
+    disk_stream: bool = False,
 ) -> list[str]:
     if threads is None:
         threads = detect_physical_cores()
@@ -855,7 +862,7 @@ def build_server_cmd(
     else:
         if profile.use_cmoe:
             cmd.append("-cmoe")
-        cmd.extend(["-lm", "none"])
+        cmd.extend(["-lm", "mmap" if disk_stream else "none"])
         if cache_mib > 0:
             cmd.extend(["--moe-cache-mib", str(cache_mib), "--moe-cache-cpu-share", "0.00"])
         elif profile.use_moe_cache_fit:
@@ -945,6 +952,7 @@ def create_launch_plan(
     force_cmoe: bool = False,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
+    disk_stream: bool = False,
     jinja: bool = False,
     host: str = "127.0.0.1",
     port: int = 8080,
@@ -980,6 +988,7 @@ def create_launch_plan(
         gpu_index=gpu_index,
         experimental_prefetch=experimental_prefetch,
         experimental_sniper=experimental_sniper,
+        disk_stream=disk_stream,
     )
     cmd = build_server_cmd(
         bin_dir=bin_dir,
@@ -994,6 +1003,7 @@ def create_launch_plan(
         spec_depth=spec_depth,
         cache_mib=cache_mib,
         jinja=jinja,
+        disk_stream=disk_stream,
     )
     rejected_off = {k: "OFF" for k in (*REJECTED_ENV_VARS, *REJECTED_CLI_FLAGS)}
     rejected_off["LLAMA_MMVQ_MXFP4_REUSE"] = "0"
@@ -1175,7 +1185,8 @@ def check_host_ram(
         raise LaunchConfigError(
             f"not enough free RAM: this launch needs about {req_gib:.1f} GiB of host memory "
             f"(MoE experts are kept in pinned RAM) but only {avail_gib:.1f} GiB is available. "
-            "Close other applications, use a smaller quant, or pass --skip-ram-check to try anyway."
+            "Close other applications, use a smaller quant, pass --disk-stream to read the experts "
+            "from disk, or pass --skip-ram-check to try anyway."
         )
     headroom_gib = avail_gib - req_gib
     if headroom_gib < HOST_RAM_HEADROOM_WARN_GIB:
@@ -1226,6 +1237,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "(4/4 bit-exact on RTX 3090 ABBA; kept opt-in)"
         ),
     )
+    p.add_argument(
+        "--disk-stream",
+        action="store_true",
+        help=(
+            "For hosts with less RAM than the model: mmap the experts and read them from disk through "
+            "the page cache, with read hints (needs patches/chonk-nvme-readahead.patch). "
+            "Pass --cache-mib when the MoE cache fit finds no room"
+        ),
+    )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
     p.add_argument("--host", default="127.0.0.1", help="Server bind host")
     p.add_argument("--port", type=int, default=8080, help="Server listen port")
@@ -1263,6 +1283,7 @@ def main(argv: list[str] | None = None) -> int:
             force_cmoe=args.force_cmoe,
             experimental_prefetch=args.experimental_prefetch,
             experimental_sniper=args.experimental_sniper,
+            disk_stream=args.disk_stream,
             jinja=args.jinja,
             host=args.host,
             port=args.port,
@@ -1288,7 +1309,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # Only checked on a real launch: --dry-run/--print-cmd plans may target another box.
-    if not args.skip_ram_check:
+    if not args.skip_ram_check and not args.disk_stream:
         try:
             warning = check_host_ram(
                 plan,

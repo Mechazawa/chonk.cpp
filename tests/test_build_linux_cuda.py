@@ -123,6 +123,12 @@ def test_v1_patch_applied_and_v2_only_with_flag(tmp_path: Path) -> None:
     assert "--whitespace=error" in applies[1]
     assert "--whitespace=error" in applies[2]
 
+    stream = _cmd_lines(_ok(_run(tmp_path, "--disk-stream", gpu_caps=["8.6"])))
+    applies = [line for line in stream if " apply " in line]
+    assert len(applies) == 4
+    assert applies[2].endswith("patches/chonk-v2-sniper-strikes.patch")
+    assert applies[3].endswith("patches/chonk-nvme-readahead.patch")
+
 
 def test_step_order_fetch_patch_configure_build(tmp_path: Path) -> None:
     cmds = _cmd_lines(_ok(_run(tmp_path, "--v2", gpu_caps=["8.6"])))

@@ -263,3 +263,15 @@ def test_windows_print_cmd_round_trips(backend: str, vram: int) -> None:
         assert line.endswith(" `")
     joined = " ".join(line[:-2] if line.endswith(" `") else line for line in cmd_lines)
     assert _ps_split(joined[2:]) == plan.cmd
+
+
+def test_disk_stream_maps_experts_and_enables_read_hints() -> None:
+    kw = dict(bin_dir=Path("/opt/chonk/bin"), model=Path("/models/nemochonk.gguf"), os_override="linux", vram_gib=12, threads=10)
+    default = cl.create_launch_plan(**kw)
+    stream = cl.create_launch_plan(disk_stream=True, **kw)
+
+    assert default.cmd[default.cmd.index("-lm") + 1] == "none"
+    assert "LLAMA_MOE_CACHE_WILLNEED" not in default.env
+    assert stream.cmd[stream.cmd.index("-lm") + 1] == "mmap"
+    assert stream.env["LLAMA_MOE_CACHE_WILLNEED"] == "1"
+    assert stream.env["LLAMA_MOE_CACHE_DIRECT_IO"] == "0"
