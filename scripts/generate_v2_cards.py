@@ -978,8 +978,8 @@ def render_card1_multigpu(bundle: VerifiedBundle, out_path: Path) -> dict[str, i
         cy = chart_top + 32.0 + idx * row_step
         is_3090 = "3090" in g.short_name
         lbl_ink = p.accent if is_3090 else p.ink
-        c.text(f"{g.short_name}", MARGIN, 335, cy, 34, lbl_ink, style="bold" if is_3090 else "body")
-        c.text(f"{g.vram_gb} GB", 342, bar_l - 18, cy, 30, p.muted, style="mono", align="right")
+        c.text(f"{g.short_name}", MARGIN, 326, cy, 34, lbl_ink, style="bold" if is_3090 else "body")
+        c.text(f"{g.vram_gb} GB", 330, bar_l - 14, cy, 30, p.muted, style="mono", align="right")
 
         # Top bar: Diverse 4K prose (primary mint)
         w1 = max(4.0, g.diverse_4k_tps * scale)
@@ -995,8 +995,8 @@ def render_card1_multigpu(bundle: VerifiedBundle, out_path: Path) -> dict[str, i
         div_y = chart_top + len(entries) * row_step + 8.0
         c.hgrid(MARGIN, RIGHT, div_y, color=AXIS_COLOR, dashed=True)
         pro_y = div_y + 42.0
-        c.text("PRO 6000", MARGIN, 335, pro_y, 34, p.ink)
-        c.text("96 GB", 342, bar_l - 18, pro_y, 30, p.muted, style="mono", align="right")
+        c.text("PRO 6000", MARGIN, 326, pro_y, 34, p.ink)
+        c.text("96 GB", 330, bar_l - 14, pro_y, 30, p.muted, style="mono", align="right")
         w_pro = max(4.0, bundle.pro6000_warm_1u_tps * scale)
         c.flat_bar(bar_l, pro_y - 16, bar_l + w_pro, pro_y + 16, p.comparison, name="PRO 6000_res")
         c.text(f"{bundle.pro6000_warm_1u_tps:.1f} resident", bar_l + w_pro + 14, RIGHT, pro_y, 32, p.ink)
@@ -1048,7 +1048,7 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
         for tick in (0, 500, 1000, 1500):
             tx = l_bar_l + (l_bar_r - l_bar_l) * (tick / l_max)
             c.vgrid(tx, ptop + 114, pbot - 54, color=AXIS_COLOR if tick == 0 else GRID_COLOR)
-            c.text(f"{tick}", tx - 38, tx + 38, pbot - 28, 30, p.muted, style="mono", align="center")
+            c.text(f"{tick}", tx - 48, tx + 48, pbot - 28, 30, p.muted, style="mono", align="center")
 
         for idx, row in enumerate(bundle.v1_matrix):
             cy = ptop + 168.0 + idx * 142.0
@@ -1076,7 +1076,7 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
             ("Stock cache-fit", q.fit_mtp_warm_tps, p.comparison, False),
             ("chonk.cpp", q.p0_warm_tps, p.accent, True),
         ]
-        r_bar_l, r_bar_r = r_left + 278.0, r_right - 216.0
+        r_bar_l, r_bar_r = r_left + 296.0, r_right - 254.0
         r_max = max(v for _, v, _, _ in q_rows)
         for tick in (0, 50, 100):
             tx = r_bar_l + (r_bar_r - r_bar_l) * (tick / r_max)
@@ -1090,10 +1090,10 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
             bw = max(4.0, (r_bar_r - r_bar_l) * (val / r_max))
             c.flat_bar(r_bar_l, cy - 20, r_bar_l + bw, cy + 20, col, highlight_edge=lead, name=f"Q-{lbl}")
             if lead:
-                c.text(f"{val:.1f}", r_bar_l + bw + 10, r_right - 122, cy, 34, p.accent)
-                c.pill(f"+{gain_fit:.1f}%", r_right - 120, cy, size=30)
+                c.text(f"{val:.1f}", r_bar_l + bw + 10, r_right - 134, cy, 33, p.accent)
+                c.pill(f"+{gain_fit:.1f}%", r_right - 130, cy, size=30)
             else:
-                c.text(f"{val:.1f}", r_bar_l + bw + 12, r_right - 24, cy, 34, p.ink if col == p.comparison else p.muted)
+                c.text(f"{val:.1f}", r_bar_l + bw + 12, r_right - 24, cy, 33, p.ink if col == p.comparison else p.muted)
 
         c.text(
             f"6/6 exact vs fitted stock · {q.speedup_p0_vs_cpu_mtp:.2f}× vs -cmoe",
@@ -1110,10 +1110,10 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
     rows = [
         ("Stock (-cmoe)", q.cpu_mtp_warm_tps, DIM_SLATE, False),
         ("Manual split (-ot)", q.partial_mtp_warm_tps, DIM_SLATE, False),
-        ("Stock (--moe-cache-fit)", q.fit_mtp_warm_tps, p.comparison, False),
-        ("chonk.cpp (prefetch off)", q.p0_warm_tps, p.accent, True),
+        ("Stock cache-fit", q.fit_mtp_warm_tps, p.comparison, False),
+        ("chonk.cpp (p0)", q.p0_warm_tps, p.accent, True),
     ]
-    start, end = 520.0, 1520.0
+    start, end = 480.0, 1460.0
     scale = (end - start) / max(v for _, v, _, _ in rows)
     for i, (label, rate, col, lead) in enumerate(rows):
         cy = 430.0 + 114.0 * i
@@ -1163,7 +1163,7 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
             ("Medium", diffs.get("medium", (0, 1))),
             ("Hard", diffs.get("hard", (0, 1))),
         ]
-        bl, br = l_left + 168.0, l_right - 256.0
+        bl, br = l_left + 186.0, l_right - 278.0
         for idx, (dname, (dpas, dtot)) in enumerate(d_rows):
             cy = top_y0 + 104.0 + idx * 54.0
             frac = dpas / max(1, dtot)
@@ -1222,12 +1222,12 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
     c.text(f"Δ Perplexity vs {k.base_label} ({k.bf16_base_ppl:.3f} PPL)", l_left + 26, l_right - 26, bot_y0 + 38, 33, p.ink)
     c.text(f"WikiText-2 ({k.chunks}×{k.ctx} tokens · lower is better)", l_left + 26, l_right - 26, bot_y0 + 78, 30, p.muted, style="body")
 
-    dl, dr = l_left + 240.0, l_right - 240.0
+    dl, dr = l_left + 264.0, l_right - 256.0
     d_max = 0.50
     for tick in (0.0, 0.25, 0.50):
         tx = dl + (dr - dl) * (tick / d_max)
         c.vgrid(tx, bot_y0 + 112, bot_y1 - 54, color=AXIS_COLOR if tick == 0 else GRID_COLOR)
-        c.text(f"+{tick:.2f}%", tx - 56, tx + 56, bot_y1 - 28, 30, p.muted, style="mono", align="center")
+        c.text(f"+{tick:.2f}%", tx - 70, tx + 70, bot_y1 - 28, 30, p.muted, style="mono", align="center")
 
     delta_rows = [
         (f"{k.q8_label}-MXFP4", q8_delta_pct, f"+{q8_delta_pct:.2f}% ({k.q8_ppl:.3f})", p.accent, True),
@@ -1246,16 +1246,16 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
     c.text(f"Mean KL Divergence vs {k.base_label}", r_left + 26, r_right - 26, bot_y0 + 38, 33, p.ink)
     c.text(f"Project threshold: {k.kld_gate:.2f} · lower is better", r_left + 26, r_right - 26, bot_y0 + 78, 30, p.muted, style="body")
 
-    kl_l, kl_r = r_left + 232.0, r_right - 44.0
-    kl_max = max(k.kld_gate * 1.06, k.q6_mean_kld * 1.3)
+    kl_l, kl_r = r_left + 264.0, r_right - 18.0
+    kl_max = max(k.kld_gate * 1.03, k.q6_mean_kld * 1.3)
     gate_x = kl_l + (kl_r - kl_l) * (k.kld_gate / kl_max)
     c.vgrid(kl_l, bot_y0 + 112, bot_y1 - 54, color=AXIS_COLOR)
     c.vgrid(gate_x, bot_y0 + 112, bot_y1 - 54, color=GATE_COLOR, dashed=True)
-    c.text(f"gate {k.kld_gate:.2f}", gate_x - 128, r_right - 14, bot_y1 - 28, 30, GATE_COLOR, style="mono", align="right")
+    c.text(f"gate {k.kld_gate:.2f}", gate_x - 160, r_right - 14, bot_y1 - 28, 30, GATE_COLOR, style="mono", align="right")
 
     kld_rows = [
-        (f"{k.q8_label}-MXFP4", k.q8_mean_kld, f"{k.q8_mean_kld:.5f} ({k.q8_top1_pct:.1f}%)", p.accent, True),
-        (f"{k.q6_label}-MXFP4", k.q6_mean_kld, f"{k.q6_mean_kld:.5f} ({k.q6_top1_pct:.1f}%)", p.comparison, False),
+        (f"{k.q8_label}-MXFP4", k.q8_mean_kld, f"{k.q8_mean_kld:.5f} ({k.q8_top1_pct:.0f}%)", p.accent, True),
+        (f"{k.q6_label}-MXFP4", k.q6_mean_kld, f"{k.q6_mean_kld:.5f} ({k.q6_top1_pct:.0f}%)", p.comparison, False),
     ]
     for idx, (lbl, kv, val_lbl, col, lead) in enumerate(kld_rows):
         cy = bot_y0 + 148.0 + idx * 66.0
@@ -1302,7 +1302,7 @@ def render_card4_multiuser(bundle: VerifiedBundle, out_path: Path) -> dict[str, 
         )
 
     # Single unified zero-baseline horizontal chart (NO mismatched panel scales, NO duplicate 3090!)
-    bar_l, bar_r = 486.0, 1520.0
+    bar_l, bar_r = 538.0, 1520.0
     max_val = max(
         max(g.wall_8u_tps for g in entries),
         bundle.pro6000_wall_8u_tps or 0.0,
@@ -1320,8 +1320,8 @@ def render_card4_multiuser(bundle: VerifiedBundle, out_path: Path) -> dict[str, 
 
     y_cur = chart_top + 28.0
     if bundle.pro6000_wall_8u_tps is not None:
-        c.text("PRO 6000 (Warm)", MARGIN, 368, y_cur, 33, p.accent)
-        c.text("96 GB", 374, bar_l - 16, y_cur, 30, p.muted, style="mono", align="right")
+        c.text("PRO 6000 (Warm)", MARGIN, 412, y_cur, 33, p.accent)
+        c.text("96 GB", 416, bar_l - 14, y_cur, 30, p.muted, style="mono", align="right")
         w_pw = max(6.0, bundle.pro6000_wall_8u_tps * scale)
         c.flat_bar(bar_l, y_cur - 17, bar_l + w_pw, y_cur + 17, p.accent, highlight_edge=True, name="PRO6000_warm8")
         c.text(f"{bundle.pro6000_wall_8u_tps:.1f}  ({bundle.pro6000_wall_8u_tps / 8.0:.1f}/user)",
@@ -1329,8 +1329,8 @@ def render_card4_multiuser(bundle: VerifiedBundle, out_path: Path) -> dict[str, 
         y_cur += 56.0
 
         if bundle.pro6000_cold_8u_tps is not None:
-            c.text("PRO 6000 (Cold)", MARGIN, 368, y_cur, 33, p.ink, style="body")
-            c.text("96 GB", 374, bar_l - 16, y_cur, 30, p.muted, style="mono", align="right")
+            c.text("PRO 6000 (Cold)", MARGIN, 412, y_cur, 33, p.ink, style="body")
+            c.text("96 GB", 416, bar_l - 14, y_cur, 30, p.muted, style="mono", align="right")
             w_pc = max(6.0, bundle.pro6000_cold_8u_tps * scale)
             c.flat_bar(bar_l, y_cur - 17, bar_l + w_pc, y_cur + 17, p.comparison, name="PRO6000_cold8")
             c.text(f"{bundle.pro6000_cold_8u_tps:.1f}  ({bundle.pro6000_cold_8u_tps / 8.0:.1f}/user)",
@@ -1343,8 +1343,8 @@ def render_card4_multiuser(bundle: VerifiedBundle, out_path: Path) -> dict[str, 
 
     row_step = 56.0 if bundle.pro6000_wall_8u_tps is not None else 78.0
     for g in entries:
-        c.text(g.short_name, MARGIN, 368, y_cur, 33, p.ink, style="body")
-        c.text(f"{g.vram_gb} GB", 374, bar_l - 16, y_cur, 30, p.muted, style="mono", align="right")
+        c.text(g.short_name, MARGIN, 412, y_cur, 33, p.ink, style="body")
+        c.text(f"{g.vram_gb} GB", 416, bar_l - 14, y_cur, 30, p.muted, style="mono", align="right")
         bw = max(6.0, g.wall_8u_tps * scale)
         c.flat_bar(bar_l, y_cur - 15, bar_l + bw, y_cur + 15, p.accent, name=f"MU8_{g.short_name}")
         c.text(f"{g.wall_8u_tps:.1f}  ({g.wall_8u_tps / 8.0:.1f}/user)",
