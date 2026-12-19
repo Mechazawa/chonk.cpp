@@ -12,7 +12,7 @@ The runtime caches frequently used experts in VRAM, overlaps PCIe expert fills w
 
 ## Installation
 
-Prebuilt CUDA 12.8 and Vulkan binaries with `SHA256SUMS.txt` verification and staged upgrade rollback (Python 3 and model weights are separate prerequisites; latest release: [`v1.2.0`](https://github.com/V3sr/chonk.cpp/releases/tag/v1.2.0)):
+Prebuilt CUDA 12.8 and Vulkan binaries with `SHA256SUMS.txt` verification and staged upgrade rollback (Python 3 and model weights are separate prerequisites; latest release: [`v1.2.1`](https://github.com/V3sr/chonk.cpp/releases/tag/v1.2.1)):
 
 **Linux:**
 ```bash

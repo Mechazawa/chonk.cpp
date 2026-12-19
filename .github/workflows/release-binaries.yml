@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
       release_tag:
-        description: "Tag name for workflow_dispatch release upload (defaults to v1.2.0)"
+        description: "Release tag for workflow_dispatch (required, e.g. v1.2.1)"
         required: false
         type: string
         default: ""
@@ -79,7 +79,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF_NAME}"
           else
-            VERSION="v1.2.0"
+            echo "ERROR: release_tag is required for workflow_dispatch" >&2; exit 1
           fi
           if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._-]+)?$ ]]; then
             echo "Invalid release_tag: ${VERSION}" >&2
