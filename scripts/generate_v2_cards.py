@@ -914,8 +914,8 @@ class EditorialCanvas:
 
     def footer(self, left_meta: str) -> None:
         self.rule(952)
-        self.text(left_meta, MARGIN, 1340, 984, 30, self.p.muted, style="body")
-        self.text("github.com/V3sr/chonk.cpp", 1350, RIGHT, 984, 30, self.p.muted, style="mono", align="right")
+        self.text(left_meta, MARGIN, 1310, 984, 30, self.p.muted, style="body")
+        self.text("github.com/V3sr/chonk.cpp", 1320, RIGHT, 984, 30, self.p.muted, style="mono", align="right")
 
     def save(self, path: Path, digests: dict[str, str]) -> dict[str, int]:
         metadata = PngImagePlugin.PngInfo()
@@ -942,9 +942,9 @@ def render_card1_multigpu(bundle: VerifiedBundle, out_path: Path) -> dict[str, i
     r3090 = next((g for g in entries if "3090" in g.short_name), entries[-1])
     r5090 = next((g for g in entries if "5090" in g.short_name), None)
     if bundle.pro6000_warm_1u_tps is not None and r5090 is not None:
-        ctx = f"{r3090.warm_1u_tps:.1f} warm code on 3090 · {r5090.warm_1u_tps:.1f} on 5090 · {bundle.pro6000_warm_1u_tps:.1f} on 96 GB PRO 6000"
+        ctx = f"{r3090.warm_1u_tps:.1f} warm (3090) · {r5090.warm_1u_tps:.1f} (5090) · {bundle.pro6000_warm_1u_tps:.1f} (PRO 6000)"
     else:
-        ctx = f"Diverse 4K prose median · {r3090.warm_1u_tps:.1f} tok/s warm short code"
+        ctx = f"Diverse 4K prose · {r3090.warm_1u_tps:.1f} tok/s warm code"
     c.hero(f"{r3090.diverse_4k_tps:.1f}", f"95B Model on One {r3090.short_name} ({r3090.vram_gb} GB)", ctx, unit="tok/s")
 
     # Clean horizontal chart on a single shared zero baseline:
@@ -1002,7 +1002,7 @@ def render_card1_multigpu(bundle: VerifiedBundle, out_path: Path) -> dict[str, i
         c.text(f"{bundle.pro6000_warm_1u_tps:.1f} resident", bar_l + w_pro + 14, RIGHT, pro_y, 32, p.ink)
 
     sig_sample = r3090.sig_short
-    c.footer(f"Linux CUDA (72aae5a0) · temp 0 · seed 35028 · q8_0 KV · 3090 sha256:{sig_sample}")
+    c.footer(f"Linux CUDA (72aae5a0) · temp 0 · q8_0 KV · sha256:{sig_sample}")
     return c.save(out_path, sources)
 
 
@@ -1028,7 +1028,7 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
         c.hero(
             f"{best_ratio:.2f}×",
             f"Prefill Speedup on RTX 3090 ({best_row.ctx_label})",
-            f"{row_32k.v11_prefill_tps / row_32k.v1_prefill_tps:.2f}× at 32K · {dec_vs_stock:.2f}× decode vs stock · +{gain_fit:.1f}% Qwen4 vs fitted stock",
+            f"32K {row_32k.v11_prefill_tps / row_32k.v1_prefill_tps:.2f}× · {dec_vs_stock:.2f}× decode vs stock · +{gain_fit:.1f}% Qwen4",
             unit="prefill",
         )
 
@@ -1068,7 +1068,7 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
         r_left, r_right = l_right + gap, RIGHT
         c.panel(r_left, ptop, r_right, pbot)
         c.text(f"Qwen4-35B · {q.gpu_name} 16 GB (tok/s)", r_left + 26, r_right - 26, ptop + 38, 34, p.ink)
-        c.text("All 4 arms, same host · MTP-2 (own zero scale)", r_left + 26, r_right - 26, ptop + 78, 30, p.muted, style="body")
+        c.text("All 4 arms, same host · MTP-2 (own scale)", r_left + 26, r_right - 26, ptop + 78, 30, p.muted, style="body")
 
         q_rows = [
             ("Stock (-cmoe)", q.cpu_mtp_warm_tps, DIM_SLATE, False),
@@ -1096,10 +1096,10 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
                 c.text(f"{val:.1f}", r_bar_l + bw + 12, r_right - 24, cy, 34, p.ink if col == p.comparison else p.muted)
 
         c.text(
-            f"6/6 bit-exact vs stock cache-fit · {q.speedup_p0_vs_cpu_mtp:.2f}× vs -cmoe",
+            f"6/6 exact vs fitted stock · {q.speedup_p0_vs_cpu_mtp:.2f}× vs -cmoe",
             r_left + 26, r_right - 26, pbot - 30, 30, p.muted, style="body",
         )
-        c.footer(f"Same-host A/B · 3090 matrix sha256:{bundle.digests[bundle.v1_matrix_filename][:10]} · Qwen4 sha256:{q.sig_short}")
+        c.footer(f"Same-host A/B · 3090:{bundle.digests[bundle.v1_matrix_filename][:10]} · Qwen4:{q.sig_short}")
         return c.save(out_path, sources)
 
     # Fallback single-panel Qwen4 view when matrix receipt is absent (minimal test fixtures)
@@ -1124,7 +1124,7 @@ def render_card2_multimodel_arch(bundle: VerifiedBundle, out_path: Path) -> dict
         c.text(f"{rate:.1f} tok/s", start + bw + 16, RIGHT - 135, cy, 38, ink)
         if lead:
             c.pill(f"+{gain_fit:.1f}%", RIGHT - 130, cy, size=32)
-    c.footer(f"Qwen4-35B-A3B Q4_K_M + MTP-2 · 16K ctx · {q.bit_exact_passed}/{q.bit_exact_total} bit-exact · sha256:{q.sig_short}")
+    c.footer(f"Qwen4-35B Q4_K_M + MTP-2 · {q.bit_exact_passed}/{q.bit_exact_total} exact · sha256:{q.sig_short}")
     return c.save(out_path, sources)
 
 
@@ -1146,7 +1146,7 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
         c.hero(
             f"{lcb.score_pct:.1f}%",
             f"LiveCodeBench v6 ({lcb.passed}/{lcb.total})",
-            f"GPQA Diamond {gpqa.score_pct:.1f}% ({gpqa.passed}/{gpqa.total}) · +{q8_delta_pct:.2f}% PPL vs {k.base_label}",
+            f"GPQA {gpqa.score_pct:.1f}% ({gpqa.passed}/{gpqa.total}) · +{q8_delta_pct:.2f}% PPL vs {k.base_label}",
         )
         # Top Row (y 348..606): 2 crisp eval breakdown panels
         gap = 30.0
@@ -1190,7 +1190,7 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
             c.flat_bar(x_s + 2, top_y0 + 96, x_w - 2, top_y0 + 146, p.comparison, name="GPQA-wrong")
         if trunc > 0:
             c.flat_bar(x_w + 2, top_y0 + 96, sbr, top_y0 + 146, DIM_SLATE, name="GPQA-trunc")
-        c.text(f"{solved} solved  ·  {wrong} wrong  ·  {trunc} truncated ({gpqa.max_tokens or 16384} cap)",
+        c.text(f"{solved} solved · {wrong} wrong · {trunc} cap ({gpqa.max_tokens or 16384})",
                r_left + 26, r_right - 26, top_y0 + 184, 30, p.ink, style="body")
         if gpqa.natural_stop_score_pct is not None and gpqa.natural_stop_total is not None:
             c.text(f"Natural-stop subset: {gpqa.natural_stop_score_pct:.1f}% ({solved}/{gpqa.natural_stop_total})",
@@ -1264,7 +1264,7 @@ def render_card3_quality_kld(bundle: VerifiedBundle, out_path: Path) -> dict[str
         c.flat_bar(kl_l, cy - 18, kl_l + bw, cy + 18, col, highlight_edge=lead, name=f"KLD-{lbl}")
         c.text(val_lbl, kl_l + bw + 14, gate_x - 10, cy, 30, p.accent if lead else p.ink, style="mono")
 
-    c.footer(f"Evals: PRO 6000 96 GB · WikiText-2: RTX 3090 · sha256:{k.dual_sig_short}")
+    c.footer(f"Evals: PRO 6000 · WikiText-2: 3090 · sha256:{k.dual_sig_short}")
     sources = {DUAL_KLD, WT2_KLD}
     sources.update(panel.filename for panel in bundle.mainstream if panel.filename)
     return c.save(out_path, {name: bundle.digests[name] for name in sources})
@@ -1352,7 +1352,7 @@ def render_card4_multiuser(bundle: VerifiedBundle, out_path: Path) -> dict[str, 
         y_cur += row_step
 
     nodraft_note = (
-        f"Separate Win11 RTX 3090 no-drafts (8×128): {bundle.rtx3090_8u_nodraft_tps:.1f} tok/s ({bundle.rtx3090_8u_nodraft_tps / 8.0:.1f}/u)"
+        f"Win11 RTX 3090 no-drafts (8×128): {bundle.rtx3090_8u_nodraft_tps:.1f} tok/s ({bundle.rtx3090_8u_nodraft_tps / 8.0:.1f}/u)"
         if bundle.rtx3090_8u_nodraft_tps is not None
         else "Wall-clock aggregate = total output tokens ÷ wave elapsed"
     )
