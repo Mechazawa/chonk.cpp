@@ -152,6 +152,7 @@ def test_threads_default_and_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cl.parse_args([*base, "-t", "5"]).threads == 5
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX run_chonk.sh test")
 def test_run_chonk_sh_only_passes_threads_when_set(tmp_path: Path) -> None:
     # Fake python that dumps its argv, so we see exactly what run_chonk.sh forwards.
     fake = tmp_path / "fakepy"

@@ -164,6 +164,11 @@ prepare_source() {
     fi
   fi
 
+  if [[ "${APPLY_V2}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${V2_PATCH}" >/dev/null 2>&1; then
+    echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}")"
+    return 0
+  fi
+
   apply_patch "${V1_PATCH}" nowarn
   if [[ "${APPLY_V2}" -eq 1 ]]; then
     apply_patch "${V2_PATCH}" error
@@ -193,7 +198,12 @@ else
   # Without an NVIDIA driver (containers, CI) only the toolkit's libcuda.so stub exists,
   # so linking executables against libggml-cuda.so fails on its libcuda.so.1 symbols.
   # Defer those to runtime, same as llama.cpp's own CUDA container build.
-  if ! ldconfig -p 2>/dev/null | grep -q 'libcuda\.so\.1 '; then
+  LDCONFIG_BIN="ldconfig"
+  if ! command -v ldconfig >/dev/null 2>&1 && [[ -x /sbin/ldconfig ]]; then
+    LDCONFIG_BIN="/sbin/ldconfig"
+  fi
+  LDCONFIG_OUT="$("${LDCONFIG_BIN}" -p 2>/dev/null || true)"
+  if ! printf '%s\n' "${LDCONFIG_OUT}" | grep -E 'libcuda\.so\.1 ' >/dev/null; then
     echo "No libcuda.so.1 on this host; linking with -Wl,--allow-shlib-undefined"
     CMAKE_ARGS+=("-DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined")
   fi
@@ -232,6 +242,10 @@ bundle_cuda_libs() {
   fi
   local name path copied=0
   while read -r name path; do
+    if [[ "${path}" -ef "${bin_dir}/${name}" ]]; then
+      copied=$((copied + 1))
+      continue
+    fi
     cp -L -- "${path}" "${bin_dir}/${name}"
     echo "Bundled ${name} from ${path}"
     copied=$((copied + 1))

@@ -23,7 +23,33 @@ INSTALL_SH = ROOT / "scripts" / "install.sh"
 
 def _sparse(path: Path, size: int) -> Path:
     with path.open("wb") as fh:
-        fh.truncate(size)
+        if sys.platform == "win32":
+            import ctypes
+            import msvcrt
+
+            FSCTL_SET_SPARSE = 0x000900C4
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.DeviceIoControl.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
+                ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p,
+            ]
+            k32.DeviceIoControl.restype = ctypes.c_int
+            k32.SetFilePointerEx.argtypes = [
+                ctypes.c_void_p, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64), ctypes.c_uint32,
+            ]
+            k32.SetFilePointerEx.restype = ctypes.c_int
+            k32.SetEndOfFile.argtypes = [ctypes.c_void_p]
+            k32.SetEndOfFile.restype = ctypes.c_int
+            handle = msvcrt.get_osfhandle(fh.fileno())
+            returned = ctypes.c_uint32(0)
+            if not k32.DeviceIoControl(handle, FSCTL_SET_SPARSE, None, 0, None, 0, ctypes.byref(returned), None):
+                raise OSError(ctypes.get_last_error(), "FSCTL_SET_SPARSE failed")
+            if not k32.SetFilePointerEx(handle, size, None, 0):
+                raise OSError(ctypes.get_last_error(), "SetFilePointerEx failed")
+            if not k32.SetEndOfFile(handle):
+                raise OSError(ctypes.get_last_error(), "SetEndOfFile failed")
+        else:
+            fh.truncate(size)
     return path
 
 
@@ -167,6 +193,8 @@ def test_main_dry_run_and_print_cmd_skip_ram_check(monkeypatch: pytest.MonkeyPat
 # ---------------------------------------------------------------------------
 
 def _bash() -> str:
+    if sys.platform == "win32":
+        pytest.skip("POSIX bash required")
     exe = shutil.which("bash")
     if exe is None or "system32" in exe.lower():
         pytest.skip("POSIX bash required")
@@ -197,6 +225,7 @@ def fake_home(tmp_path: Path) -> Path:
     ["", "/", "{home}", "{home}/", "{home}/../user", "{home}/..", "{home}/stuff", "{home}/afile", "{home}/link"],
 )
 def test_install_dir_guard_refuses(fake_home: Path, target: str) -> None:
+    _bash()
     stuff = fake_home / "stuff"
     stuff.mkdir()
     (stuff / "thesis.tex").write_text("x\n", encoding="utf-8")
