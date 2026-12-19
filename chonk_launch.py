@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import platform
@@ -752,6 +753,7 @@ def build_launch_env(
     gpu_index: int | None = 0,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
+    temp: float = 0.0,
 ) -> dict[str, str]:
     if profile.backend == "vulkan":
         return {
@@ -772,7 +774,7 @@ def build_launch_env(
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_MMVQ_MXFP4_REUSE": "0",
         "LLAMA_DRAFT_GPU_ARGMAX": "1",
-        "LLAMA_TARGET_GREEDY_ARGMAX": "1",
+        "LLAMA_TARGET_GREEDY_ARGMAX": "1" if temp == 0 else "0",
         "LLAMA_CHONK_GRAPH_CACHE": "1",
         "LLAMA_MOE_CACHE_SPLIT_JOIN": sniper_on,
         "LLAMA_MOE_PREFILL_STREAM_LOOKAHEAD": sniper_on,
@@ -815,7 +817,10 @@ def build_server_cmd(
     spec_depth: int | None = None,
     cache_mib: int = 0,
     jinja: bool = False,
+    temp: float = 0.0,
 ) -> list[str]:
+    if not math.isfinite(temp) or temp < 0:
+        raise LaunchConfigError("--temp must be finite and non-negative")
     if threads is None:
         threads = detect_physical_cores()
     server_bin = "llama-server.exe" if profile.os_name == "windows" else "llama-server"
@@ -846,7 +851,7 @@ def build_server_cmd(
         "-tb", str(threads),
         "--cache-ram", str(profile.cache_ram_mib),
         "--no-warmup",
-        "--temp", "0",
+        "--temp", "0" if temp == 0 else str(temp),
         "--seed", "35028",
     ]
 
@@ -946,6 +951,7 @@ def create_launch_plan(
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     jinja: bool = False,
+    temp: float = 0.0,
     host: str = "127.0.0.1",
     port: int = 8080,
     dry_run: bool = False,
@@ -980,6 +986,7 @@ def create_launch_plan(
         gpu_index=gpu_index,
         experimental_prefetch=experimental_prefetch,
         experimental_sniper=experimental_sniper,
+        temp=temp,
     )
     cmd = build_server_cmd(
         bin_dir=bin_dir,
@@ -994,6 +1001,7 @@ def create_launch_plan(
         spec_depth=spec_depth,
         cache_mib=cache_mib,
         jinja=jinja,
+        temp=temp,
     )
     rejected_off = {k: "OFF" for k in (*REJECTED_ENV_VARS, *REJECTED_CLI_FLAGS)}
     rejected_off["LLAMA_MMVQ_MXFP4_REUSE"] = "0"
@@ -1229,6 +1237,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
     p.add_argument("--host", default="127.0.0.1", help="Server bind host")
     p.add_argument("--port", type=int, default=8080, help="Server listen port")
+    p.add_argument("--temp", "--temperature", type=float, default=0.0,
+                   help="Target temperature (default: 0, greedy). MTP drafts stay greedy.")
     p.add_argument("--dry-run", action="store_true", help="CPU-only plan generation; never spawns nvidia-smi or llama-server")
     p.add_argument("--print-cmd", action="store_true", help="Print reproducible command and env without executing")
     p.add_argument("--json", action="store_true", help="Emit JSON launch plan")
@@ -1264,6 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
             experimental_prefetch=args.experimental_prefetch,
             experimental_sniper=args.experimental_sniper,
             jinja=args.jinja,
+            temp=args.temp,
             host=args.host,
             port=args.port,
             dry_run=args.dry_run,

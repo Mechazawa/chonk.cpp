@@ -200,8 +200,9 @@ def test_relocatable_rpath_matches_release_workflow(tmp_path: Path, extra: list[
     assert "-DCMAKE_INSTALL_RPATH=$ORIGIN" in configure.split()
 
     workflow = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
-    assert "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON" in workflow
-    assert "-DCMAKE_INSTALL_RPATH='$ORIGIN'" in workflow
+    assert './scripts/build_linux_cuda.sh "${args[@]}"' in workflow
+    assert "-DCMAKE_BUILD_WITH_INSTALL_RPATH=" not in workflow
+    assert "-DCMAKE_INSTALL_RPATH=" not in workflow
 
 
 def test_vulkan_has_no_cuda_flags(tmp_path: Path) -> None:

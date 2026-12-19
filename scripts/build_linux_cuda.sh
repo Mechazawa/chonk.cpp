@@ -51,6 +51,7 @@ Options:
   --vulkan             Build the Vulkan backend instead of CUDA
   --bundle-cuda-libs   Copy the CUDA runtime libs (cudart, cuBLAS, NCCL) next to the
                        binaries, so the bin dir runs on a host with only the driver
+  --cmake-arg ARG      Append one CMake configure argument (repeatable)
   -j, --jobs N         Parallel build jobs (default: nproc)
   --dry-run            Print the steps without running them
   -h, --help           Show help
@@ -58,11 +59,16 @@ Options:
 Environment:
   LLAMA_CPP_BASE_SHA   Base commit to fetch (default: the pinned release base)
   LLAMA_CPP_REPO       llama.cpp git URL
+  CUDA_FA_QUANTS       CUDA attention quantization pairs (default: all)
 EOF
 }
 
+EXTRA_CMAKE_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --cmake-arg)
+      EXTRA_CMAKE_ARGS+=("${2:?--cmake-arg requires a value}")
+      shift 2 ;;
     --src) SRC_DIR="$2"; shift 2 ;;
     --build-dir) BUILD_DIR="$2"; shift 2 ;;
     --cuda-archs) CUDA_ARCHS="$2"; shift 2 ;;
@@ -202,7 +208,7 @@ else
     "-DGGML_CUDA=ON"
     "-DGGML_VULKAN=OFF"
     "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
-    "-DGGML_CUDA_FA_QUANTS=all"
+    "-DGGML_CUDA_FA_QUANTS=${CUDA_FA_QUANTS:-all}"
   )
   # Without an NVIDIA driver (containers, CI) only the toolkit's libcuda.so stub exists,
   # so linking executables against libggml-cuda.so fails on its libcuda.so.1 symbols.
@@ -238,7 +244,7 @@ if [[ "${FETCH}" -eq 1 ]]; then
   prepare_source
 fi
 
-run cmake "${CMAKE_ARGS[@]}"
+run cmake "${CMAKE_ARGS[@]}" "${EXTRA_CMAKE_ARGS[@]}"
 run cmake --build "${BUILD_DIR}" --target llama-server llama-cli llama-perplexity -j "${JOBS}"
 
 # Copy the toolkit libraries libggml-cuda.so links against into the bin dir. The

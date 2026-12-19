@@ -307,35 +307,21 @@ jobs:
       - name: Configure and build (Linux)
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          CUDA_FA_QUANTS: ${{ needs.resolve-config.outputs.cuda_fa_quants }}
         run: |
           set -euo pipefail
-          CMAKE_FLAGS=(
-            -S llama_src
-            -B build
-            -G Ninja
-            -DCMAKE_BUILD_TYPE=Release
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
-            -DCMAKE_INSTALL_RPATH='$ORIGIN'
-            -DLLAMA_CURL=OFF
-            -DLLAMA_BUILD_TESTS=OFF
-          )
+          export CCACHE_DIR="$HOME/.ccache"
+          args=(--no-fetch --src llama_src --build-dir build
+                --cmake-arg -DLLAMA_BUILD_TESTS=OFF
+                --cmake-arg -DCMAKE_C_COMPILER_LAUNCHER=ccache
+                --cmake-arg -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
           if [[ "${{ matrix.backend }}" == "cuda" ]]; then
-            CMAKE_FLAGS+=(
-              -DGGML_CUDA=ON
-              -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS}"
-              -DGGML_CUDA_FA_QUANTS="${{ needs.resolve-config.outputs.cuda_fa_quants }}"
-              -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
-            )
+            args+=(--cuda-archs "$CUDA_ARCHS" --cmake-arg -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache)
           else
-            CMAKE_FLAGS+=(
-              -DGGML_CUDA=OFF
-              -DGGML_VULKAN=ON
-            )
+            args+=(--vulkan)
           fi
-          cmake "${CMAKE_FLAGS[@]}"
-          cmake --build build --target llama-server llama-cli llama-perplexity -j "$(nproc)"
+          ./scripts/build_linux_cuda.sh "${args[@]}"
           ccache --show-stats || true
 
       - name: Configure and build (Windows)
@@ -346,6 +332,7 @@ jobs:
           if "${{ matrix.backend }}"=="cuda" (
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
               -DLLAMA_CURL=OFF ^
+              -DLLAMA_OPENSSL=OFF ^
               -DLLAMA_BUILD_TESTS=OFF ^
               -DGGML_CUDA=ON ^
               "-DCMAKE_CUDA_ARCHITECTURES=%CUDA_ARCHS%" ^
@@ -353,6 +340,7 @@ jobs:
           ) else (
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
               -DLLAMA_CURL=OFF ^
+              -DLLAMA_OPENSSL=OFF ^
               -DLLAMA_BUILD_TESTS=OFF ^
               -DGGML_CUDA=OFF ^
               -DGGML_VULKAN=ON || exit /b 1
@@ -478,6 +466,9 @@ jobs:
           }
 
           Copy-Item "chonk_launch.py" (Join-Path $stage "chonk_launch.py") -Force
+          python scripts/verify_windows_bundle_dlls.py "$stage" --backend "${{ matrix.backend }}"
+          if ($LASTEXITCODE -ne 0) { throw "Windows bundle dependency check failed" }
+
           @"
           chonk.cpp prebuilt release
           version=$version
