@@ -785,8 +785,6 @@ def build_launch_env(
         env["LLAMA_NEMOCHONK_GDP3"] = "compact"
 
     if disk_stream:
-        # Direct I/O would bypass the page cache, which is the RAM tier in this mode.
-        env["LLAMA_MOE_CACHE_DIRECT_IO"] = "0"
         env["LLAMA_MOE_CACHE_WILLNEED"] = "1"
 
     if profile.use_moe_cache_fit:
@@ -1241,9 +1239,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--disk-stream",
         action="store_true",
         help=(
-            "For hosts with less RAM than the model: mmap the experts and read them from disk through "
-            "the page cache, with read hints (needs patches/chonk-nvme-readahead.patch). "
-            "Pass --cache-mib when the MoE cache fit finds no room"
+            "For hosts with less RAM than the model: mmap the experts and read them from disk. Decode reads "
+            "through the page cache with read hints, bulk prompt batches use direct I/O "
+            "(needs patches/chonk-nvme-readahead.patch). Pass --cache-mib when the MoE cache fit finds no room"
         ),
     )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")

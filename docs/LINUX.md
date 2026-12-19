@@ -65,6 +65,39 @@ The server listens on `127.0.0.1:8080`. `run_chonk.sh` picks up `llama_src/build
 
 The MoE experts (46,512 MiB for Q8_0-MXFP4) are pinned in system RAM, so 64 GB of RAM is the practical minimum. Close large applications before starting; with 64 GB the server leaves about 9 GiB free.
 
+## Less RAM than the model
+
+With less host RAM than the experts need, build with `--disk-stream` and launch with `--disk-stream`:
+
+```bash
+./scripts/build_linux_cuda.sh --disk-stream
+./scripts/run_chonk.sh --disk-stream --cache-mib 2800 --model ... --draft ...
+```
+
+The launcher then maps the model file (`-lm mmap`) and skips the RAM check. The server reads experts from disk in two ways:
+
+- Decode and small batches read through the page cache, so the experts of the last tokens stay in RAM. Before a layer uploads its missing experts, the server calls `madvise(MADV_WILLNEED)` on them. The kernel reads them at full queue depth, and the upload does not wait on one page fault at a time.
+- A batch that uses more than three quarters of the experts of a layer reads them with direct I/O. That is faster for bulk data and does not push the decode experts out of the page cache.
+
+In this mode the server looks up experts on the host for each layer. The in-graph lookup and the router-ahead prefetch need all experts in pinned RAM, so they are off.
+
+Measured on an RTX 3060 12 GB with 31 GiB RAM, an i9-10900KF and an NVMe that reads 3.4 GB/s, Q8_0-MXFP4 with MTP-2, 8K context:
+
+| Case | Result |
+| --- | --- |
+| Decode, cold page cache, short prompt | 9.6 tok/s |
+| Decode, warm page cache | 11.5 to 13.9 tok/s |
+| 4,742-token prompt from a cold start, `-b 2048 -ub 2048`, 2.4 GiB MoE cache | 41 s, then 9.1 tok/s decode |
+| Same, `-b 4096 -ub 4096`, 2.0 GiB MoE cache | 31 s, then 7.8 tok/s decode |
+| Same host and disk without the patch (`-lm auto`, MoE cache fit of 1,313 MiB, direct I/O) | 3.9 to 5.2 tok/s decode |
+
+Notes:
+
+- `--moe-cache-fit` can report "no room" on a 12 GB card when the desktop holds VRAM. Pass `--cache-mib`. With the draft model, about 3,000 MiB is the limit on 12 GB.
+- Decode speed follows the disk when the page cache is cold. The same host gave 5.9 tok/s cold with the disk at 870 MB/s.
+- Store the model without filesystem compression. On btrfs, use a directory with `chattr +C`.
+- `scripts/moe_trace_sim.py` replays a `LLAMA_MOE_CACHE_TRACE` file through a VRAM tier and a RAM tier. It shows the disk load for a given amount of RAM before you try it.
+
 ## Measured on Linux
 
 One RTX 3090 (driver 580.196.07), 64 GB RAM, CUDA 12.8.1, Q8_0-MXFP4 with MTP-2, launcher defaults (16K context, 24GB tier). Median of three runs, 128 tokens out, prompt caching off, needle at 50% depth.

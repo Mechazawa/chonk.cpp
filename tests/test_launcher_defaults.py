@@ -274,4 +274,3 @@ def test_disk_stream_maps_experts_and_enables_read_hints() -> None:
     assert "LLAMA_MOE_CACHE_WILLNEED" not in default.env
     assert stream.cmd[stream.cmd.index("-lm") + 1] == "mmap"
     assert stream.env["LLAMA_MOE_CACHE_WILLNEED"] == "1"
-    assert stream.env["LLAMA_MOE_CACHE_DIRECT_IO"] == "0"
