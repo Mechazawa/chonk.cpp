@@ -1,0 +1,111 @@
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index 932d545..0b9880b 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -34,6 +34,7 @@
+ #include <vector>
+ 
+ #if defined(__linux__)
++#include <sys/mman.h>
+ #include <unistd.h>
+ #elif defined(__APPLE__)
+ #include <fcntl.h>
+@@ -551,6 +552,18 @@ static size_t llama_moe_cache_mem_available() {
+ #endif
+ }
+ 
++// asks the kernel to read a range of a file mapping into the page cache, without waiting for it
++static void llama_moe_cache_will_need(const uint8_t * data, size_t size) {
++#if defined(__linux__)
++    const uintptr_t page  = (uintptr_t) sysconf(_SC_PAGESIZE);
++    const uintptr_t start = (uintptr_t) data & ~(page - 1);
++    madvise((void *) start, (uintptr_t) data + size - start, MADV_WILLNEED);
++#else
++    GGML_UNUSED(data);
++    GGML_UNUSED(size);
++#endif
++}
++
+ // reads host experts from the mmap'd model files with O_DIRECT into a ring of pinned slots, and uploads each slot as soon as its read is done
+ // when the model does not fit in RAM, an upload from mmap reads the missing pages one fault at a time, and faults from more threads wait on the page cache lock of the file
+ struct moe_cache_reader {
+@@ -1138,6 +1151,7 @@ struct llama_moe_cache::impl {
+         double ids_ms = 0, stage_ms = 0, drain_ms = 0;
+         bool selective = false, lookahead = false;
+     } bulk;
++    const bool will_need = enabled("LLAMA_MOE_CACHE_WILLNEED");
+     const bool stream_prefill = enabled("LLAMA_MOE_PREFILL_STREAM");
+     const bool stream_selective = stream_prefill && enabled("LLAMA_MOE_PREFILL_STREAM_SELECTIVE");
+     const bool stream_lookahead = stream_selective && enabled_default_true("LLAMA_MOE_PREFILL_STREAM_LOOKAHEAD");
+@@ -2694,6 +2708,13 @@ struct llama_moe_cache::impl {
+         return n;
+     }
+ 
++    // start the read of pageable host experts into the page cache, the upload that follows does not wait on one page fault at a time
++    void will_need_experts(const ggml_tensor * w, size_t offset, size_t size) const {
++        if (will_need && !reader && !pins.has(w)) {
++            llama_moe_cache_will_need((const uint8_t *) w->data + offset, size);
++        }
++    }
++
+     bool copy(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph) {
+         const auto it = layer_of.find(src);
+         if (it == layer_of.end()) {
+@@ -2771,6 +2792,15 @@ struct llama_moe_cache::impl {
+             }
+         }
+ 
++        // the reads of all the missing pageable experts of the layer start before the first upload faults on them
++        if (g.host) {
++            for (const ggml_tensor * w : l.experts) {
++                for (const auto & f : fills) {
++                    will_need_experts(w, f.expert*w->nb[2], w->nb[2]);
++                }
++            }
++        }
++
+         // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
+         size_t bytes = 0;
+         for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+@@ -4075,6 +4105,10 @@ bool llama_moe_cache::upload_experts(const ggml_tensor * w, ggml_tensor * dst, s
+     return true;
+ }
+ 
++void llama_moe_cache::will_need_experts(const ggml_tensor * w, size_t offset, size_t size) const {
++    pimpl->will_need_experts(w, offset, size);
++}
++
+ void llama_moe_cache::flush_uploads(ggml_backend_t backend) {
+     if (!pimpl->uploads.empty()) {
+         pimpl->reader->upload(backend, pimpl->uploads);
+diff --git a/src/llama-moe-cache.h b/src/llama-moe-cache.h
+index 916bd84..dbf32a8 100644
+--- a/src/llama-moe-cache.h
++++ b/src/llama-moe-cache.h
+@@ -104,6 +104,9 @@ public:
+     // returns false if direct I/O is not used for w
+     bool upload_experts(const ggml_tensor * w, ggml_tensor * dst, size_t offset, size_t size);
+ 
++    // for large batches: hint that size bytes at offset of the pageable host experts w are uploaded soon
++    void will_need_experts(const ggml_tensor * w, size_t offset, size_t size) const;
++
+     // issue the queued uploads, so that the reads of all of them are pipelined with their uploads
+     void flush_uploads(ggml_backend_t backend);
+ 
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 65a41c8..3a587bf 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -3576,6 +3576,12 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+         st.ids = ids;
+     }
+ 
++    for (int64_t e = 0; e < n_expert && lctx->moe_cache; e++) {
++        if (st.used[e]) {
++            lctx->moe_cache->will_need_experts(src, e*expert_size, expert_size);
++        }
++    }
++
+     // group consecutive experts and copy them together
+     for (int64_t first = 0; first < n_expert; ) {
+         if (!st.used[first]) {
