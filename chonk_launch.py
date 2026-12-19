@@ -753,6 +753,7 @@ def build_launch_env(
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     disk_stream: bool = False,
+    pin_experts: bool = False,
 ) -> dict[str, str]:
     if profile.backend == "vulkan":
         return {
@@ -786,6 +787,8 @@ def build_launch_env(
 
     if disk_stream:
         env["LLAMA_MOE_CACHE_WILLNEED"] = "1"
+    if pin_experts:
+        env["LLAMA_MOE_PIN_EXPERTS"] = "1"
 
     if profile.use_moe_cache_fit:
         env["LLAMA_MOE_CACHE_FILL_CTAS"] = str(profile.fill_ctas)
@@ -819,7 +822,7 @@ def build_server_cmd(
     spec_depth: int | None = None,
     cache_mib: int = 0,
     jinja: bool = False,
-    disk_stream: bool = False,
+    map_model: bool = False,
 ) -> list[str]:
     if threads is None:
         threads = detect_physical_cores()
@@ -860,7 +863,7 @@ def build_server_cmd(
     else:
         if profile.use_cmoe:
             cmd.append("-cmoe")
-        cmd.extend(["-lm", "mmap" if disk_stream else "none"])
+        cmd.extend(["-lm", "mmap" if map_model else "none"])
         if cache_mib > 0:
             cmd.extend(["--moe-cache-mib", str(cache_mib), "--moe-cache-cpu-share", "0.00"])
         elif profile.use_moe_cache_fit:
@@ -951,6 +954,7 @@ def create_launch_plan(
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     disk_stream: bool = False,
+    pin_experts: bool = False,
     jinja: bool = False,
     host: str = "127.0.0.1",
     port: int = 8080,
@@ -987,6 +991,7 @@ def create_launch_plan(
         experimental_prefetch=experimental_prefetch,
         experimental_sniper=experimental_sniper,
         disk_stream=disk_stream,
+        pin_experts=pin_experts,
     )
     cmd = build_server_cmd(
         bin_dir=bin_dir,
@@ -1001,7 +1006,7 @@ def create_launch_plan(
         spec_depth=spec_depth,
         cache_mib=cache_mib,
         jinja=jinja,
-        disk_stream=disk_stream,
+        map_model=disk_stream or pin_experts,
     )
     rejected_off = {k: "OFF" for k in (*REJECTED_ENV_VARS, *REJECTED_CLI_FLAGS)}
     rejected_off["LLAMA_MMVQ_MXFP4_REUSE"] = "0"
@@ -1183,8 +1188,8 @@ def check_host_ram(
         raise LaunchConfigError(
             f"not enough free RAM: this launch needs about {req_gib:.1f} GiB of host memory "
             f"(MoE experts are kept in pinned RAM) but only {avail_gib:.1f} GiB is available. "
-            "Close other applications, use a smaller quant, pass --disk-stream to read the experts "
-            "from disk, or pass --skip-ram-check to try anyway."
+            "Close other applications, use a smaller quant, pass --pin-experts when the experts alone fit in RAM, "
+            "pass --disk-stream to read the experts from disk, or pass --skip-ram-check to try anyway."
         )
     headroom_gib = avail_gib - req_gib
     if headroom_gib < HOST_RAM_HEADROOM_WARN_GIB:
@@ -1241,7 +1246,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "For hosts with less RAM than the model: mmap the experts and read them from disk. Decode reads "
             "through the page cache with read hints, bulk prompt batches use direct I/O "
-            "(needs patches/chonk-nvme-readahead.patch). Pass --cache-mib when the MoE cache fit finds no room"
+            "(needs patches/chonk-low-ram.patch). Pass --cache-mib when the MoE cache fit finds no room"
+        ),
+    )
+    p.add_argument(
+        "--pin-experts",
+        action="store_true",
+        help=(
+            "For hosts where the experts fit in RAM but the whole model file does not: copy the experts "
+            "into pinned RAM and mmap the other weights. Keeps the in-graph MoE cache path "
+            "(needs patches/chonk-low-ram.patch)"
         ),
     )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
@@ -1282,6 +1296,7 @@ def main(argv: list[str] | None = None) -> int:
             experimental_prefetch=args.experimental_prefetch,
             experimental_sniper=args.experimental_sniper,
             disk_stream=args.disk_stream,
+            pin_experts=args.pin_experts,
             jinja=args.jinja,
             host=args.host,
             port=args.port,
@@ -1307,7 +1322,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # Only checked on a real launch: --dry-run/--print-cmd plans may target another box.
-    if not args.skip_ram_check and not args.disk_stream:
+    if not args.skip_ram_check and not args.disk_stream and not args.pin_experts:
         try:
             warning = check_host_ram(
                 plan,

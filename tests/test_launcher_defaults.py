@@ -274,3 +274,12 @@ def test_disk_stream_maps_experts_and_enables_read_hints() -> None:
     assert "LLAMA_MOE_CACHE_WILLNEED" not in default.env
     assert stream.cmd[stream.cmd.index("-lm") + 1] == "mmap"
     assert stream.env["LLAMA_MOE_CACHE_WILLNEED"] == "1"
+
+
+def test_pin_experts_maps_the_model_and_pins_the_experts() -> None:
+    plan = cl.create_launch_plan(bin_dir=Path("/opt/chonk/bin"), model=Path("/models/qwen4-moe.gguf"), os_override="linux",
+                                 vram_gib=12, threads=10, pin_experts=True)
+
+    assert plan.cmd[plan.cmd.index("-lm") + 1] == "mmap"
+    assert plan.env["LLAMA_MOE_PIN_EXPERTS"] == "1"
+    assert "LLAMA_MOE_CACHE_WILLNEED" not in plan.env

@@ -67,34 +67,54 @@ The MoE experts (46,512 MiB for Q8_0-MXFP4) are pinned in system RAM, so 64 GB o
 
 ## Less RAM than the model
 
-With less host RAM than the experts need, build with `--disk-stream` and launch with `--disk-stream`:
+The default launch reads the whole model into RAM. A host with less RAM has two other modes. Both need a build with `./scripts/build_linux_cuda.sh --low-ram`.
+
+| Launcher flag | Use it when | What runs |
+| --- | --- | --- |
+| `--pin-experts` | The experts fit in RAM, the whole file does not | Fast path: lookup and fill inside the GPU graph |
+| `--disk-stream` | The experts do not fit in RAM | Host lookup per layer, experts read from disk on demand |
 
 ```bash
-./scripts/build_linux_cuda.sh --disk-stream
+./scripts/run_chonk.sh --pin-experts --cache-mib 7000 --model ... 
 ./scripts/run_chonk.sh --disk-stream --cache-mib 2800 --model ... --draft ...
 ```
 
-The launcher then maps the model file (`-lm mmap`) and skips the RAM check. The server reads experts from disk in two ways:
+Both modes map the model file (`-lm mmap`) and skip the RAM check.
 
-- Decode and small batches read through the page cache, so the experts of the last tokens stay in RAM. Before a layer uploads its missing experts, the server calls `madvise(MADV_WILLNEED)` on them. The kernel reads them at full queue depth, and the upload does not wait on one page fault at a time.
+### `--pin-experts`
+
+The loader copies the MoE expert tensors into pinned host memory and leaves all other CPU-side weights mapped. Large lookup tables, for example the per-layer token embeddings of Qwen4-35B-A3B (10.7 GiB at Q4_K_M), stay on disk and in the page cache.
+
+The in-graph lookup needs experts that the GPU can read at their host address. Registering a read-only file mapping in place (`cudaHostRegister` with `cudaHostRegisterReadOnly`) does that on some systems. It fails with "operation not supported" where the device attribute `cudaDevAttrHostRegisterReadOnlySupported` is 0, seen with the NVIDIA open kernel module 620.85. The copy into pinned memory works on every system.
+
+### `--disk-stream`
+
+The server reads experts from disk in two ways:
+
+- Decode and small batches read through the page cache, so the experts of the last tokens stay in RAM. Before a layer uploads its missing experts, the server asks the kernel to read them (`madvise(MADV_WILLNEED)`). The kernel reads them at full queue depth, and the upload does not wait on one page fault at a time.
 - A batch that uses more than three quarters of the experts of a layer reads them with direct I/O. That is faster for bulk data and does not push the decode experts out of the page cache.
 
-In this mode the server looks up experts on the host for each layer. The in-graph lookup and the router-ahead prefetch need all experts in pinned RAM, so they are off.
+The in-graph lookup and the router-ahead prefetch are off in this mode, because they need all experts in pinned RAM.
 
-Measured on an RTX 3060 12 GB with 31 GiB RAM, an i9-10900KF and an NVMe that reads 3.4 GB/s, Q8_0-MXFP4 with MTP-2, 8K context:
+### Measurements
 
-| Case | Result |
-| --- | --- |
-| Decode, cold page cache, short prompt | 9.6 tok/s |
-| Decode, warm page cache | 11.5 to 13.9 tok/s |
-| 4,742-token prompt from a cold start, `-b 2048 -ub 2048`, 2.4 GiB MoE cache | 41 s, then 9.1 tok/s decode |
-| Same, `-b 4096 -ub 4096`, 2.0 GiB MoE cache | 31 s, then 7.8 tok/s decode |
-| Same host and disk without the patch (`-lm auto`, MoE cache fit of 1,313 MiB, direct I/O) | 3.9 to 5.2 tok/s decode |
+RTX 3060 12 GB, 31 GiB RAM, i9-10900KF, NVMe at 3.4 GB/s, 8K context.
+
+| Model and mode | Case | Result |
+| --- | --- | --- |
+| Qwen4-35B-A3B UD-Q4_K_M (32.8 GiB), `--pin-experts`, built-in MTP, 7.0 GiB MoE cache | Decode | 54 to 63 tok/s |
+| Same, 5.0 GiB MoE cache, separate MTP file | Decode | 49 to 59 tok/s |
+| Same model, `--disk-stream`, 3.0 GiB MoE cache | Decode | 29 to 36 tok/s |
+| NemoChonk-Nano-95B Q8_0-MXFP4 (49.7 GiB), `--disk-stream`, MTP-2, 2.8 GiB MoE cache | Decode, cold page cache | 8.7 to 9.6 tok/s |
+| Same | Decode, warm page cache | 11.5 to 13.9 tok/s |
+| Same, `-b 2048 -ub 2048`, 2.4 GiB MoE cache | 4,742-token prompt from a cold start | 41 s, then 9.1 tok/s decode |
+| Same, `-b 4096 -ub 4096`, 2.0 GiB MoE cache | 4,742-token prompt from a cold start | 31 s, then 7.8 tok/s decode |
+| NemoChonk without the patch (`-lm auto`, MoE cache fit of 1,313 MiB, direct I/O) | Decode | 3.9 to 5.2 tok/s |
 
 Notes:
 
-- `--moe-cache-fit` can report "no room" on a 12 GB card when the desktop holds VRAM. Pass `--cache-mib`. With the draft model, about 3,000 MiB is the limit on 12 GB.
-- Decode speed follows the disk when the page cache is cold. The same host gave 5.9 tok/s cold with the disk at 870 MB/s.
+- `--moe-cache-fit` can report "no room" on a 12 GB card when the desktop holds VRAM. Pass `--cache-mib`.
+- In disk-stream mode, decode speed follows the disk when the page cache is cold. The same host gave 5.9 tok/s cold with the disk at 870 MB/s.
 - Store the model without filesystem compression. On btrfs, use a directory with `chattr +C`.
 - `scripts/moe_trace_sim.py` replays a `LLAMA_MOE_CACHE_TRACE` file through a VRAM tier and a RAM tier. It shows the disk load for a given amount of RAM before you try it.
 

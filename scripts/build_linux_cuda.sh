@@ -23,7 +23,7 @@ LLAMA_CPP_BASE_SHA="${LLAMA_CPP_BASE_SHA:-80ca635e13fe0baadbb82861e5937b0400ce7b
 V1_PATCH="${ROOT_DIR}/release_bundle/chonk-v1.1.patch"
 V2_PATCH="${ROOT_DIR}/patches/chonk-v2-broadening.patch"
 V2_SNIPER_PATCH="${ROOT_DIR}/patches/chonk-v2-sniper-strikes.patch"
-READAHEAD_PATCH="${ROOT_DIR}/patches/chonk-nvme-readahead.patch"
+LOW_RAM_PATCH="${ROOT_DIR}/patches/chonk-low-ram.patch"
 
 SRC_DIR="${ROOT_DIR}/llama_src"
 BUILD_DIR=""
@@ -34,7 +34,7 @@ BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 USE_VULKAN=0
 APPLY_V2=0
-APPLY_READAHEAD=0
+APPLY_LOW_RAM=0
 FETCH=1
 DRY_RUN=0
 BUNDLE_CUDA_LIBS=0
@@ -49,8 +49,8 @@ Options:
   --cuda-archs ARCHS   auto (default, from nvidia-smi), all, native, or a CMake list like "86;89"
   --build-type TYPE    CMake build type (default: Release)
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
-  --disk-stream        Also apply patches/chonk-nvme-readahead.patch (implies --v1.2): page cache read
-                       hints for hosts with less RAM than the model, used by chonk_launch.py --disk-stream
+  --low-ram            Also apply patches/chonk-low-ram.patch (implies --v1.2), for hosts with less RAM
+                       than the model: used by chonk_launch.py --pin-experts and --disk-stream
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
   --bundle-cuda-libs   Copy the CUDA runtime libs (cudart, cuBLAS, NCCL) next to the
@@ -73,7 +73,7 @@ while [[ $# -gt 0 ]]; do
     --build-type) BUILD_TYPE="$2"; shift 2 ;;
     -j|--jobs) JOBS="$2"; shift 2 ;;
     --v1.2|--v2) APPLY_V2=1; shift ;;
-    --disk-stream) APPLY_V2=1; APPLY_READAHEAD=1; shift ;;
+    --low-ram) APPLY_V2=1; APPLY_LOW_RAM=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
     --bundle-cuda-libs) BUNDLE_CUDA_LIBS=1; shift ;;
@@ -170,9 +170,9 @@ prepare_source() {
     fi
   fi
 
-  # The read-ahead patch changes lines of the earlier patches, so it is the only one that reverse-applies when it is present.
-  if [[ "${APPLY_READAHEAD}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${READAHEAD_PATCH}" >/dev/null 2>&1; then
-    echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}") + $(basename -- "${V2_SNIPER_PATCH}") + $(basename -- "${READAHEAD_PATCH}")"
+  # The low-RAM patch changes lines of the earlier patches, so it is the only one that reverse-applies when it is present.
+  if [[ "${APPLY_LOW_RAM}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${LOW_RAM_PATCH}" >/dev/null 2>&1; then
+    echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}") + $(basename -- "${V2_SNIPER_PATCH}") + $(basename -- "${LOW_RAM_PATCH}")"
     return 0
   fi
 
@@ -188,8 +188,8 @@ prepare_source() {
       apply_patch "${V2_SNIPER_PATCH}" error
     fi
   fi
-  if [[ "${APPLY_READAHEAD}" -eq 1 ]]; then
-    apply_patch "${READAHEAD_PATCH}" error
+  if [[ "${APPLY_LOW_RAM}" -eq 1 ]]; then
+    apply_patch "${LOW_RAM_PATCH}" error
   fi
 }
 
