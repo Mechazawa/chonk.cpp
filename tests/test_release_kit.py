@@ -72,12 +72,15 @@ def test_release_workflow_yaml_and_schema() -> None:
     # PyYAML 1.1 parses unquoted `on:` as boolean True
     triggers = data.get("on") or data.get(True)
     assert isinstance(triggers, dict)
-    assert "v*" in triggers["push"]["tags"]
+    assert "push" not in triggers, "release-binaries.yml must be workflow_dispatch-only to avoid double-trigger overwrite on tag publish"
+    assert data["permissions"] == {"contents": "read"}
+    assert data["jobs"]["release"]["permissions"] == {"contents": "write"}
 
     dispatch_inputs = triggers["workflow_dispatch"]["inputs"]
     assert "apply_v2_broadening" in dispatch_inputs
     assert dispatch_inputs["apply_v2_broadening"]["type"] == "boolean"
     assert dispatch_inputs["apply_v2_broadening"]["default"] is True
+    assert "cuda_fa_quants" in dispatch_inputs
 
     env = data["env"]
     assert env["LLAMA_CPP_BASE_SHA"] == "80ca635e13fe0baadbb82861e5937b0400ce7ba2"
@@ -106,6 +109,7 @@ def test_release_workflow_yaml_and_schema() -> None:
     assert "release_bundle/chonk-v1.1.patch" in step_runs
     assert "git -C llama_src apply --whitespace=error --check" in step_runs
     assert "patches/chonk-v2-broadening.patch" in step_runs
+    assert "patches/chonk-v2-sniper-strikes.patch" in step_runs
     assert "-DGGML_VULKAN=ON" in step_runs
     assert "LLAMA_NEMOCHONK_GDP3=0" in step_runs
     assert any(u.startswith("actions/cache@") for u in step_uses)
@@ -121,6 +125,13 @@ def test_release_workflow_yaml_and_schema() -> None:
     assert "SHA256SUMS.txt" in release_runs
     assert "sha256sum -c SHA256SUMS.txt" in release_runs
     assert any(u.startswith("softprops/action-gh-release@") for u in release_uses)
+    assert "prerelease" in jobs["resolve-config"]["outputs"]
+    assert "cuda_fa_quants" in jobs["resolve-config"]["outputs"]
+    resolve_runs = "\n".join(s.get("run", "") for s in jobs["resolve-config"]["steps"])
+    assert "pillow" in resolve_runs
+    assert "git branch main origin/main" in resolve_runs
+    assert "INPUT_RELEASE_TAG" in resolve_runs
+    assert "${{ inputs.release_tag }}" not in resolve_runs
 
 
 def test_release_workflow_reliability_and_script_syntax() -> None:
@@ -219,6 +230,7 @@ def test_ci_preflight_workflow_exists_and_valid() -> None:
     assert "main" in triggers["pull_request"]["branches"]
     steps = data["jobs"]["preflight"]["steps"]
     assert any("pytest tests/" in s.get("run", "") for s in steps)
+    assert any("pillow" in s.get("run", "") for s in steps)
 
 
 # ---------------------------------------------------------------------------
@@ -327,7 +339,7 @@ def test_install_ps1_dry_run_and_fail_closed_checksum(
 # 4. Docs Hygiene & README Preservation
 # ---------------------------------------------------------------------------
 
-def test_roadmap_doc_clean_and_readme_untouched() -> None:
+def test_roadmap_doc_clean_and_readme_links_valid() -> None:
     assert ROADMAP_DOC.is_file()
     doc = ROADMAP_DOC.read_text(encoding="utf-8")
     assert "\u2014" not in doc, "Em dash found in V2_RELEASE_ROADMAP.md"
@@ -335,11 +347,15 @@ def test_roadmap_doc_clean_and_readme_untouched() -> None:
     assert " -- " not in doc.replace("chonk --model", ""), "Prose double dash found in V2_RELEASE_ROADMAP.md"
     assert "80ca635e13fe0baadbb82861e5937b0400ce7ba2" in doc
 
-    diff = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "main", "--", "README.md"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert diff.returncode == 0
-    assert diff.stdout.strip() == "", "README.md must remain untouched on v2-1click-release"
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "80ca635e13fe0baadbb82861e5937b0400ce7ba2" in readme
+    assert "scripts/install.sh" in readme
+    assert "scripts/install.ps1" in readme
+    assert "docs/visuals_v2/card1_v2_multigpu_scaling.png" in readme
+    assert "docs/visuals_v2/card2_v2_multimodel_and_arch.png" in readme
+    assert "docs/visuals_v2/card3_v2_quality_and_kld.png" in readme
+    # Confirm every relative markdown file/image link in README resolves on disk
+    for target in re.findall(r"\]\(([^)#\s]+)\)", readme):
+        if target.startswith(("http://", "https://")):
+            continue
+        assert (ROOT / target).exists(), f"Broken relative link in README.md: {target}"

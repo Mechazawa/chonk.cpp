@@ -14,6 +14,8 @@ param(
     [switch]$Help
 )
 
+$prevErrorAction = $ErrorActionPreference
+$prevTls = [Net.ServicePointManager]::SecurityProtocol
 $ErrorActionPreference = "Stop"
 
 if ($Help) {
@@ -29,7 +31,8 @@ Options:
   -DryRun                     Show resolved URLs, backend, and commands without downloading
   -Help                       Show help
 "@
-    exit 0
+    $ErrorActionPreference = $prevErrorAction
+    return
 }
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
@@ -139,7 +142,8 @@ if ($DryRun) {
     Write-Host "[dry-run] install_dir=$InstallDir"
     Write-Host "[dry-run] shim_path=$shimCmdPath"
     Write-Host "chonk --model D:\models\NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"
-    exit 0
+    $ErrorActionPreference = $prevErrorAction
+    return
 }
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -147,8 +151,11 @@ if ($DryRun) {
 $pyCmd = Get-Command python -ErrorAction SilentlyContinue
 if (-not $pyCmd) { $pyCmd = Get-Command python3 -ErrorAction SilentlyContinue }
 if (-not $pyCmd) {
+    $ErrorActionPreference = $prevErrorAction
+    [Net.ServicePointManager]::SecurityProtocol = $prevTls
     throw "Python 3 is required on PATH to run chonk_launch.py."
 }
+$pyExe = $pyCmd.Source
 
 $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("chonk_install_" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
@@ -158,18 +165,20 @@ try {
     Write-Host "Fetching checksum manifest from $sumsUrl..."
     Invoke-WebRequest -Uri $sumsUrl -OutFile $sumsPath -UseBasicParsing
 
-    $pattern = "^([0-9a-fA-F]{64})\s+\*?(chonk-[^\s]*-" + [Regex]::Escape($targetSuffix) + ")$"
-    $expectedSha = $null
-    $assetName = $null
-    foreach ($line in (Get-Content -Path $sumsPath)) {
+    $pattern = "^([0-9a-fA-F]{64})\s+\*?(chonk-[A-Za-z0-9._-]+-" + [Regex]::Escape($targetSuffix) + ")$"
+    $hits = @()
+    foreach ($line in (Get-Content -LiteralPath $sumsPath)) {
         if ($line.Trim() -match $pattern) {
-            $expectedSha = $Matches[1].ToLowerInvariant()
-            $assetName = $Matches[2]
-            break
+            $hits += ,@($Matches[1].ToLowerInvariant(), $Matches[2])
         }
     }
-    if (-not $expectedSha -or -not $assetName) {
-        throw "No entry matching '*$targetSuffix' found in $sumsUrl"
+    if ($hits.Count -ne 1) {
+        throw "Expected exactly 1 entry matching '*$targetSuffix' in $sumsUrl, found $($hits.Count)"
+    }
+    $expectedSha = $hits[0][0]
+    $assetName = $hits[0][1]
+    if ($assetName.Contains("..") -or $assetName.Contains("/") -or $assetName.Contains("\")) {
+        throw "Unsafe asset filename in manifest: $assetName"
     }
 
     $assetUrl = "$downloadBase/$assetName"
@@ -177,40 +186,66 @@ try {
     Write-Host "Downloading $assetUrl..."
     Invoke-WebRequest -Uri $assetUrl -OutFile $zipPath -UseBasicParsing
 
-    $actualSha = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $actualSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actualSha -ne $expectedSha) {
         throw "SHA256 mismatch for $assetName! expected=$expectedSha actual=$actualSha"
     }
     Write-Host "SHA256 verified: $actualSha"
 
     $extractDir = Join-Path $tmpDir "extract"
-    Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
 
-    $launcherHit = Get-ChildItem -Path $extractDir -Filter "chonk_launch.py" -Recurse | Select-Object -First 1
+    $launcherHit = Get-ChildItem -LiteralPath $extractDir -Filter "chonk_launch.py" -Recurse | Select-Object -First 1
     if (-not $launcherHit) {
         throw "Unexpected archive structure in $assetName (missing chonk_launch.py)"
     }
     $bundleRoot = $launcherHit.Directory.FullName
-    if (-not (Test-Path (Join-Path $bundleRoot "bin\llama-server.exe"))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $bundleRoot "bin\llama-server.exe"))) {
         throw "Unexpected archive structure in $assetName (missing bin\llama-server.exe)"
     }
 
     Assert-ChonkInstallDir $InstallDir
-    if (Test-Path $InstallDir) {
-        Remove-Item -Path $InstallDir -Recurse -Force
+    $installFull = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)).TrimEnd('\', '/')
+    $installParent = Split-Path -Path $installFull -Parent
+    if (-not (Test-Path -LiteralPath $installParent)) {
+        New-Item -ItemType Directory -Force -Path $installParent | Out-Null
     }
-    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    Copy-Item -Path (Join-Path $bundleRoot "*") -Destination $InstallDir -Recurse -Force
-    Set-Content -Path (Join-Path $InstallDir $installMarker) -Value "chonk.cpp $Version $effBackend" -Encoding ASCII
+    $runNonce = [System.Guid]::NewGuid().ToString("N").Substring(0, 8)
+    $stageDir = "$installFull.stage.$runNonce"
+    $backupDir = "$installFull.bak.$runNonce"
+
+    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+    Copy-Item -Path (Join-Path $bundleRoot "*") -Destination $stageDir -Recurse -Force
+    Set-Content -LiteralPath (Join-Path $stageDir $installMarker) -Value "chonk.cpp $Version $effBackend" -Encoding ASCII
 
     $cmdShim = @"
 @echo off
 setlocal
 set "CHONK_HOME=%~dp0.."
-python -B "%CHONK_HOME%\chonk_launch.py" --bin-dir "%CHONK_HOME%\bin" --backend $effBackend --os windows %*
+"$pyExe" -B "%CHONK_HOME%\chonk_launch.py" --bin-dir "%CHONK_HOME%\bin" --backend $effBackend --os windows %*
 exit /b %ERRORLEVEL%
 "@
-    Set-Content -Path $shimCmdPath -Value $cmdShim -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageDir "bin\chonk.cmd") -Value $cmdShim -Encoding ASCII
+
+    $movedExisting = $false
+    try {
+        if (Test-Path -LiteralPath $installFull) {
+            Move-Item -LiteralPath $installFull -Destination $backupDir
+            $movedExisting = $true
+        }
+        Move-Item -LiteralPath $stageDir -Destination $installFull
+    } catch {
+        if (Test-Path -LiteralPath $stageDir) {
+            Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if ($movedExisting -and (Test-Path -LiteralPath $backupDir) -and -not (Test-Path -LiteralPath $installFull)) {
+            Move-Item -LiteralPath $backupDir -Destination $installFull -ErrorAction SilentlyContinue
+        }
+        throw
+    }
+    if (Test-Path -LiteralPath $backupDir) {
+        Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 
     $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
     if (-not $userPath) { $userPath = "" }
@@ -229,7 +264,9 @@ exit /b %ERRORLEVEL%
     Write-Host "Run with 1 line:"
     Write-Host "chonk --model D:\models\NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"
 } finally {
-    if (Test-Path $tmpDir) {
-        Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    $ErrorActionPreference = $prevErrorAction
+    [Net.ServicePointManager]::SecurityProtocol = $prevTls
+    if (Test-Path -LiteralPath $tmpDir) {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

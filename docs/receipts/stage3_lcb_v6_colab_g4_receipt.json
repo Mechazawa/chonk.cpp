@@ -1,0 +1,42 @@
+{
+  "schema": "chonk-stage3-eval-v1",
+  "mode": "live",
+  "timestamp_utc": "2026-12-19T03:00:42.531265+00:00",
+  "hardware": "Colab G4 (NVIDIA RTX PRO 6000 96GB resident, sm_120a)",
+  "model": "NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4",
+  "model_sha256": "e79d2191f53f239f8e136d73a755d0cec24f28c12bf636005b4f5465d9cd474a",
+  "dataset": "livecodebench/code_generation_lite test6.jsonl (175 problems)",
+  "dataset_sha256": "bb4c364f71921c4495a6ad15abe1a927350b720009f4933e2e71f8af0f6fd1f5",
+  "testing_util_sha256": "b7cb6a8a69807bb868150a61742e25d7bb5328bbe01d514471b6ec43c9fa9ed2",
+  "scores_manifest_sha256": "52e0ef3d2a5d64f0371384945b6733adfb9ba942d534923aa160db4f8c34cbc2",
+  "mainstream_evals": {
+    "lcb_v6": {
+      "status": "ok",
+      "ok": true,
+      "passed": 156,
+      "total": 175,
+      "score_pct": 89.14,
+      "wilson_95_ci_pct": [
+        83.67,
+        92.94
+      ],
+      "ci_95": "[83.7%, 92.9%] (95% Wilson CI)",
+      "by_difficulty": {
+        "hard": {
+          "passed": 64,
+          "total": 80
+        },
+        "medium": {
+          "passed": 49,
+          "total": 52
+        },
+        "easy": {
+          "passed": 43,
+          "total": 43
+        }
+      },
+      "summary": "156/175 passed (Easy 43/43, Med 49/52, Hard 64/80) \u00b7 isolated Docker"
+    }
+  },
+  "signature_sha256": "cb656fc88e4486903c926e1ac9d82d4aec6f743869bb872fe0d15f238191f32f"
+}

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Cross-platform launcher for chonk.cpp v2 (Linux & Windows, multi-GPU VRAM tiers).
+"""Cross-platform launcher for chonk.cpp (Linux & Windows, multi-GPU VRAM tiers).
 
 Supports all 6 NVIDIA CUDA VRAM tiers (12GB, 16GB, 24GB, 32GB, 48GB, 96GB) plus
-AMD 12GB Vulkan (`--backend vulkan`), auto-detecting OS (tighter Linux `-fitt` vs
+AMD 12GB Vulkan (`--backend vulkan`), auto-detecting OS (measured Linux `-fitt` vs
 Windows WDDM), GPU VRAM (`nvidia-smi` or `--vram-gib`), and MoE model family
-(`nemochonk`, `qwen4-moe`, `deepseek-moe`, `mixtral`).
+(`nemochonk`, `qwen4-moe`, `deepseek-moe`, `mixtral`, `generic`).
 
 All rejected/drifting knobs (`--suffix-cache`, `v2_d1/d2/d3/e1/k1/k2`,
 `LLAMA_MMVQ_MXFP4_REUSE=1`, `--moe-cache-cpu-share > 0` during drafting) are
@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import platform
 import re
 import shlex
+import struct
 import subprocess
 import sys
 from typing import Any, Callable
@@ -30,6 +31,7 @@ MODEL_FAMILIES: tuple[str, ...] = (
     "qwen4-moe",
     "deepseek-moe",
     "mixtral",
+    "generic",
 )
 
 VRAM_TIERS: tuple[str, ...] = (
@@ -460,22 +462,133 @@ def classify_vram_tier(vram_gib: float, override_tier: str = "auto") -> str:
     return "96GB"
 
 
+_GGUF_ARCH_TO_FAMILY: dict[str, str] = {
+    "nemochonk": "nemochonk",
+    "qwen4exp": "qwen4-moe",
+    "qwen35moe": "qwen4-moe",
+    "qwen3next": "qwen4-moe",
+    "qwen3moe": "qwen4-moe",
+    "qwen2moe": "qwen4-moe",
+    "deepseek": "deepseek-moe",
+    "deepseek2": "deepseek-moe",
+    "deepseek3": "deepseek-moe",
+    "deepseek32": "deepseek-moe",
+    "deepseek4": "deepseek-moe",
+    "deepseek41": "deepseek-moe",
+    "mistral3": "mixtral",
+    "mistral-large4": "mixtral",
+}
+
+
+def read_gguf_architecture(model_path: str | Path) -> str | None:
+    """Read general.architecture from a local GGUF v2/v3 header, or None if unreadable."""
+    p = Path(model_path)
+    try:
+        if not p.is_file():
+            return None
+        file_size = p.stat().st_size
+        if file_size < 24:
+            return None
+        with p.open("rb") as fh:
+            magic = fh.read(4)
+            if magic != b"GGUF":
+                return None
+            version, _n_tensors, n_kv = struct.unpack("<IQQ", fh.read(20))
+            if version not in (2, 3) or n_kv > 65536:
+                return None
+
+            scalar_sizes = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+            def _skip_bytes(n: int) -> None:
+                pos = fh.tell()
+                if n < 0 or pos + n > file_size:
+                    raise EOFError("GGUF seek beyond EOF")
+                fh.seek(n, os.SEEK_CUR)
+
+            def _read_str() -> str:
+                raw_len = fh.read(8)
+                if len(raw_len) != 8:
+                    raise EOFError
+                (slen,) = struct.unpack("<Q", raw_len)
+                if slen > 1024 * 1024:
+                    raise ValueError("unreasonable GGUF string length")
+                data = fh.read(slen)
+                if len(data) != slen:
+                    raise EOFError
+                return data.decode("utf-8", errors="replace")
+
+            def _skip_str() -> None:
+                raw_len = fh.read(8)
+                if len(raw_len) != 8:
+                    raise EOFError
+                (slen,) = struct.unpack("<Q", raw_len)
+                if slen > 16 * 1024 * 1024:
+                    raise ValueError("unreasonable GGUF string length")
+                _skip_bytes(slen)
+
+            def _skip_val(vtype: int) -> None:
+                if vtype in scalar_sizes:
+                    _skip_bytes(scalar_sizes[vtype])
+                elif vtype == 8:
+                    _skip_str()
+                elif vtype == 9:
+                    raw_hdr = fh.read(12)
+                    if len(raw_hdr) != 12:
+                        raise EOFError
+                    elem_type, count = struct.unpack("<IQ", raw_hdr)
+                    if elem_type in scalar_sizes:
+                        _skip_bytes(scalar_sizes[elem_type] * count)
+                    elif elem_type == 8:
+                        if count > 1_000_000:
+                            raise ValueError("unreasonable GGUF string array")
+                        for _ in range(count):
+                            _skip_str()
+                    else:
+                        if count > 1_000_000:
+                            raise ValueError("unreasonable GGUF nested array")
+                        for _ in range(count):
+                            _skip_val(elem_type)
+                else:
+                    raise ValueError(f"unknown GGUF kv type {vtype}")
+
+            for _ in range(min(n_kv, 4096)):
+                key = _read_str()
+                raw_t = fh.read(4)
+                if len(raw_t) != 4:
+                    break
+                (vtype,) = struct.unpack("<I", raw_t)
+                if key == "general.architecture" and vtype == 8:
+                    return _read_str().strip().lower()
+                _skip_val(vtype)
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def detect_model_family(model_path: str | Path, override: str = "auto") -> str:
     norm = override.strip().lower()
     if norm != "auto":
         if norm not in MODEL_FAMILIES:
             raise LaunchConfigError(f"unsupported --model-family '{override}'; expected auto|{ '|'.join(MODEL_FAMILIES) }")
         return norm
-    name = str(model_path).lower()
-    if "nemochonk" in name or "chonk" in name:
-        return "nemochonk"
-    if any(tok in name for tok in ("qwen4", "qwen3.5", "qwen3_5", "qwen3-next", "qwen3next", "qwen3moe", "qwen3-moe", "qwen2moe")):
+
+    # 1. Authoritative GGUF header metadata when the file is present locally.
+    gguf_arch = read_gguf_architecture(model_path)
+    if gguf_arch and gguf_arch in _GGUF_ARCH_TO_FAMILY:
+        return _GGUF_ARCH_TO_FAMILY[gguf_arch]
+
+    # 2. Match explicit family tokens against the normalized basename ONLY
+    #    (never match parent directories like /opt/chonk.cpp/Qwen4-35B.gguf).
+    basename = PurePosixPath(str(model_path).replace("\\", "/")).name.lower()
+    if any(tok in basename for tok in ("qwen4", "qwen3.5", "qwen3_5", "qwen3-next", "qwen3next", "qwen3moe", "qwen3-moe", "qwen2moe")):
         return "qwen4-moe"
-    if any(tok in name for tok in ("deepseek", "dsv2", "dsv3", "dsv4")):
+    if any(tok in basename for tok in ("deepseek", "dsv2", "dsv3", "dsv4")):
         return "deepseek-moe"
-    if any(tok in name for tok in ("mixtral", "mistral-large", "mistral3")):
+    if any(tok in basename for tok in ("mixtral", "mistral-large", "mistral3")):
         return "mixtral"
-    return "nemochonk"
+    if "nemochonk" in basename:
+        return "nemochonk"
+    return "generic"
 
 
 def _default_fill_ctas(sm_arch: str, tier: str) -> int:
@@ -534,30 +647,31 @@ def select_tier_profile(
             vulkan_gpu_moe_layers=max(0, int(vulkan_gpu_moe_layers)),
         )
 
-    # Linux headless/compute drivers need noticeably less display/WDDM margin than Windows.
+    # Linux -fitt margins calibrated to the 6 live Vast.ai receipts (docs/receipts/vast_*.json);
+    # Windows margins retain WDDM headroom.
     tier_table: dict[str, dict[str, Any]] = {
         "12GB": {
-            "fitt_win": 1536, "fitt_linux": 1024,
+            "fitt_win": 1536, "fitt_linux": 2304,
             "ctx": 8192, "batch": 512, "ubatch": 512, "draft_ubatch": 64,
             "borrow": 0, "selective": 0, "max_in_graph": 8, "np": 1, "spec_depth": 2, "resident": False,
         },
         "16GB": {
-            "fitt_win": 1638, "fitt_linux": 1152,
+            "fitt_win": 1638, "fitt_linux": 2560,
             "ctx": 8192, "batch": 1024, "ubatch": 1024, "draft_ubatch": 64,
             "borrow": 0, "selective": 0, "max_in_graph": 8, "np": 1, "spec_depth": 2, "resident": False,
         },
         "24GB": {
-            "fitt_win": 3776, "fitt_linux": 2560,
+            "fitt_win": 3776, "fitt_linux": 3072,
             "ctx": 16384, "batch": 4096, "ubatch": 4096, "draft_ubatch": 256,
             "borrow": 1, "selective": 1, "max_in_graph": 8, "np": 1, "spec_depth": 2, "resident": False,
         },
         "32GB": {
-            "fitt_win": 2560, "fitt_linux": 1792,
+            "fitt_win": 2560, "fitt_linux": 2560,
             "ctx": 32768, "batch": 4096, "ubatch": 4096, "draft_ubatch": 512,
             "borrow": 1, "selective": 1, "max_in_graph": 32, "np": 1, "spec_depth": 2, "resident": False,
         },
         "48GB": {
-            "fitt_win": 2560, "fitt_linux": 1792,
+            "fitt_win": 2560, "fitt_linux": 2560,
             "ctx": 32768, "batch": 4096, "ubatch": 4096, "draft_ubatch": 512,
             "borrow": 1, "selective": 1, "max_in_graph": 32, "np": 1, "spec_depth": 2, "resident": False,
         },
@@ -608,20 +722,26 @@ def select_tier_profile(
 
 
 def build_vulkan_ot_pattern(gpu_moe_layers: int) -> str:
-    """Keep layers [0, gpu_moe_layers) on GPU and override higher MoE layers to CPU."""
+    """Keep layers [0, gpu_moe_layers) on GPU and override higher MoE layers to CPU.
+
+    Must never emit commas because llama.cpp splits `-ot` on `,`.
+    """
     if gpu_moe_layers <= 0:
         return r"blk\.\d+\.ffn_.*_exps\.=CPU"
-    higher = "|".join(str(i) for i in range(gpu_moe_layers, 10))
-    if gpu_moe_layers < 10:
-        return rf"blk\.(?:{higher}|[1-9][0-9]+)\.ffn_.*_exps\.=CPU"
-    tens = gpu_moe_layers // 10
-    ones = gpu_moe_layers % 10
-    parts = []
-    if ones < 10:
-        tail = "|".join(str(i) for i in range(ones, 10))
-        parts.append(f"{tens}[{tail}]")
-    parts.append(f"[{tens + 1}-9][0-9]")
-    parts.append(r"[1-9][0-9]{2,}")
+    digits = str(gpu_moe_layers)
+    n_digits = len(digits)
+    parts: list[str] = []
+    # Match exact n-digit numbers >= gpu_moe_layers without any commas
+    for pos in range(n_digits - 1, -1, -1):
+        d = int(digits[pos])
+        lo = d if pos == n_digits - 1 else d + 1
+        if lo <= 9:
+            prefix = digits[:pos]
+            cur = str(lo) if lo == 9 else f"[{lo}-9]"
+            suffix = "[0-9]" * (n_digits - 1 - pos)
+            parts.append(f"{prefix}{cur}{suffix}")
+    # Match any integer with strictly more than n_digits digits (comma-free)
+    parts.append("[1-9]" + "[0-9]" * n_digits + "+")
     return rf"blk\.(?:{'|'.join(parts)})\.ffn_.*_exps\.=CPU"
 
 
@@ -629,25 +749,36 @@ def build_launch_env(
     profile: TierProfile,
     *,
     model_family: str,
-    gpu_index: int = 0,
+    gpu_index: int | None = 0,
+    experimental_prefetch: bool = False,
+    experimental_sniper: bool = False,
 ) -> dict[str, str]:
     if profile.backend == "vulkan":
         return {
             "LLAMA_NEMOCHONK_GDP3": "0",
             "LLAMA_CHONK_MOE_PREFETCH": "0",
+            "LLAMA_NEMOCHONK_MOE_PREFETCH": "0",
             "LLAMA_MMVQ_MXFP4_REUSE": "0",
         }
 
+    # Keep generalized MoE prefetch ON only for live-verified families (nemochonk)
+    # unless explicitly opted in via --experimental-prefetch.
+    # Keep Sniper toggles OFF by default unless --experimental-sniper is set.
+    prefetch_on = "1" if (model_family == "nemochonk" or experimental_prefetch) else "0"
+    sniper_on = "1" if experimental_sniper else "0"
     env: dict[str, str] = {
-        "CUDA_VISIBLE_DEVICES": str(gpu_index),
-        "LLAMA_CHONK_MOE_PREFETCH": "1",
-        "LLAMA_NEMOCHONK_MOE_PREFETCH": "1",
+        "LLAMA_CHONK_MOE_PREFETCH": prefetch_on,
+        "LLAMA_NEMOCHONK_MOE_PREFETCH": prefetch_on,
         "LLAMA_MOE_CACHE_STATS": "1",
         "LLAMA_MMVQ_MXFP4_REUSE": "0",
         "LLAMA_DRAFT_GPU_ARGMAX": "1",
         "LLAMA_TARGET_GREEDY_ARGMAX": "1",
         "LLAMA_CHONK_GRAPH_CACHE": "1",
+        "LLAMA_MOE_CACHE_SPLIT_JOIN": sniper_on,
+        "LLAMA_MOE_PREFILL_STREAM_LOOKAHEAD": sniper_on,
     }
+    if gpu_index is not None:
+        env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
 
     if model_family == "nemochonk":
         env["LLAMA_NEMOCHONK_GDP3"] = "compact"
@@ -734,7 +865,7 @@ def build_server_cmd(
         cmd.append("--jinja")
 
     if draft is not None:
-        spec_type = "draft" if model_family == "mixtral" else "draft-mtp"
+        spec_type = "draft-simple" if model_family == "mixtral" else "draft-mtp"
         cmd.extend([
             "--spec-type", spec_type,
             "--spec-draft-model", _target_path(draft, profile.os_name),
@@ -761,14 +892,24 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
         if flag in plan.cmd:
             raise LaunchConfigError(f"rejected CLI flag {flag!r} must stay OFF")
 
+    has_draft = "--spec-type" in plan.cmd or bool(plan.env.get("LLAMA_ARG_MODEL_DRAFT"))
     if "--spec-type" in plan.cmd:
         idx = plan.cmd.index("--spec-type")
         if idx + 1 < len(plan.cmd) and "suffix" in plan.cmd[idx + 1].lower():
             raise LaunchConfigError("suffix speculative cache must stay OFF by default")
+    if has_draft:
         if "--moe-cache-cpu-share" in plan.cmd:
             cidx = plan.cmd.index("--moe-cache-cpu-share")
             if cidx + 1 < len(plan.cmd) and float(plan.cmd[cidx + 1]) > 0.0:
                 raise LaunchConfigError("--moe-cache-cpu-share must be 0.00 during speculative drafting")
+        env_cpu_share = plan.env.get("LLAMA_ARG_MOE_CACHE_CPU_SHARE")
+        if env_cpu_share not in (None, "", "0", "0.0", "0.00"):
+            try:
+                parsed_cpu_share = float(env_cpu_share)
+            except ValueError as exc:
+                raise LaunchConfigError(f"invalid LLAMA_ARG_MOE_CACHE_CPU_SHARE={env_cpu_share!r}") from exc
+            if parsed_cpu_share > 0.0:
+                raise LaunchConfigError("LLAMA_ARG_MOE_CACHE_CPU_SHARE must be 0 during speculative drafting")
 
     if plan.backend == "vulkan":
         if plan.env.get("LLAMA_NEMOCHONK_GDP3") != "0":
@@ -802,6 +943,8 @@ def create_launch_plan(
     cache_ram_mib: int | None = None,
     vulkan_gpu_moe_layers: int = 3,
     force_cmoe: bool = False,
+    experimental_prefetch: bool = False,
+    experimental_sniper: bool = False,
     jinja: bool = False,
     host: str = "127.0.0.1",
     port: int = 8080,
@@ -831,7 +974,13 @@ def create_launch_plan(
         cache_ram_mib=cache_ram_mib,
         vulkan_gpu_moe_layers=vulkan_gpu_moe_layers,
     )
-    env = build_launch_env(profile, model_family=eff_family, gpu_index=gpu_index)
+    env = build_launch_env(
+        profile,
+        model_family=eff_family,
+        gpu_index=gpu_index,
+        experimental_prefetch=experimental_prefetch,
+        experimental_sniper=experimental_sniper,
+    )
     cmd = build_server_cmd(
         bin_dir=bin_dir,
         model=model,
@@ -1049,7 +1198,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--model-family", choices=("auto", *MODEL_FAMILIES), default="auto", help="MoE model family")
     p.add_argument("--vram-gib", type=float, default=None, help="Override detected GPU VRAM in GiB")
     p.add_argument("--vram-tier", default="auto", help="Override VRAM tier (auto|12GB|16GB|24GB|32GB|48GB|96GB)")
-    p.add_argument("--gpu-index", type=int, default=0, help="GPU device index for nvidia-smi / CUDA_VISIBLE_DEVICES")
+    p.add_argument("--gpu-index", type=int, default=None, help="GPU device index for nvidia-smi / CUDA_VISIBLE_DEVICES (preserves ambient CUDA_VISIBLE_DEVICES when omitted)")
     p.add_argument("-np", "--n-parallel", type=int, default=None, help="Concurrent slots (1..8; defaults to 8 on 96GB)")
     p.add_argument("-c", "--ctx", type=int, default=None, help="Context size override")
     p.add_argument(
@@ -1061,6 +1210,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--cache-ram", dest="cache_ram_mib", type=int, default=None, help="Prompt cache RAM in MiB")
     p.add_argument("--vulkan-gpu-moe-layers", type=int, default=3, help="MoE layers kept on GPU under --backend vulkan")
     p.add_argument("--force-cmoe", action="store_true", help="Force -cmoe/--moe-cache-fit even on 96GB tier")
+    p.add_argument(
+        "--experimental-prefetch",
+        action="store_true",
+        help=(
+            "Opt in to generalized MoE prefetch on non-NemoChonk families "
+            "(Qwen4 6/6 bit-exact parity verified on v2 broadening; kept opt-in pending multi-family receipts)"
+        ),
+    )
+    p.add_argument(
+        "--experimental-sniper",
+        action="store_true",
+        help=(
+            "Opt in to Sniper split-join and prefill stream lookahead kernels "
+            "(4/4 bit-exact on RTX 3090 ABBA; kept opt-in)"
+        ),
+    )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
     p.add_argument("--host", default="127.0.0.1", help="Server bind host")
     p.add_argument("--port", type=int, default=8080, help="Server listen port")
@@ -1074,29 +1239,40 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    plan = create_launch_plan(
-        bin_dir=args.bin_dir,
-        model=args.model,
-        draft=args.draft,
-        backend=args.backend,
-        os_override=args.os_override,
-        model_family=args.model_family,
-        vram_gib=args.vram_gib,
-        vram_tier=args.vram_tier,
-        gpu_index=args.gpu_index,
-        n_parallel=args.n_parallel,
-        ctx=args.ctx,
-        threads=args.threads,
-        spec_depth=args.spec_depth,
-        cache_mib=args.cache_mib,
-        cache_ram_mib=args.cache_ram_mib,
-        vulkan_gpu_moe_layers=args.vulkan_gpu_moe_layers,
-        force_cmoe=args.force_cmoe,
-        jinja=args.jinja,
-        host=args.host,
-        port=args.port,
-        dry_run=args.dry_run,
-    )
+    eff_gpu_idx: int | None = args.gpu_index
+    if eff_gpu_idx is None and "CUDA_VISIBLE_DEVICES" not in os.environ:
+        eff_gpu_idx = 0
+    try:
+        plan = create_launch_plan(
+            bin_dir=args.bin_dir,
+            model=args.model,
+            draft=args.draft,
+            backend=args.backend,
+            os_override=args.os_override,
+            model_family=args.model_family,
+            vram_gib=args.vram_gib,
+            vram_tier=args.vram_tier,
+            gpu_index=0 if eff_gpu_idx is None else eff_gpu_idx,
+            n_parallel=args.n_parallel,
+            ctx=args.ctx,
+            threads=args.threads,
+            spec_depth=args.spec_depth,
+            cache_mib=args.cache_mib,
+            cache_ram_mib=args.cache_ram_mib,
+            vulkan_gpu_moe_layers=args.vulkan_gpu_moe_layers,
+            force_cmoe=args.force_cmoe,
+            experimental_prefetch=args.experimental_prefetch,
+            experimental_sniper=args.experimental_sniper,
+            jinja=args.jinja,
+            host=args.host,
+            port=args.port,
+            dry_run=args.dry_run,
+        )
+    except LaunchConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if eff_gpu_idx is None:
+        plan.env.pop("CUDA_VISIBLE_DEVICES", None)
 
     payload = plan_to_dict(plan)
     if args.json_out is not None:
@@ -1129,9 +1305,33 @@ def main(argv: list[str] | None = None) -> int:
     merged_env = os.environ.copy()
     for bad in REJECTED_ENV_VARS:
         merged_env.pop(bad, None)
+    if "--spec-type" in plan.cmd:
+        merged_env.pop("LLAMA_ARG_MOE_CACHE_CPU_SHARE", None)
     merged_env.update(plan.env)
-    proc = subprocess.run(plan.cmd, env=merged_env, check=False)
-    return int(proc.returncode)
+    try:
+        validate_launch_plan(
+            LaunchPlan(
+                os_name=plan.os_name,
+                backend=plan.backend,
+                model_family=plan.model_family,
+                gpu=plan.gpu,
+                profile=plan.profile,
+                env=merged_env,
+                cmd=plan.cmd,
+                rejected_knobs_off=plan.rejected_knobs_off,
+            )
+        )
+        proc = subprocess.run(plan.cmd, env=merged_env, check=False)
+        return int(proc.returncode)
+    except LaunchConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except FileNotFoundError:
+        print(f"error: server binary not found: {plan.cmd[0]} (pass --bin-dir)", file=sys.stderr)
+        return 127
+    except OSError as exc:
+        print(f"error: failed to launch {plan.cmd[0]}: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

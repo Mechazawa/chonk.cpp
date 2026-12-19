@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Cross-GPU Linux launcher wrapper for chonk.cpp v2 (solves HN matsz's Linux workflow).
+# Cross-GPU Linux launcher wrapper for chonk.cpp (sparse MoE specialist).
 # Delegates VRAM tier detection, OS margin tightening (-fitt), model-family env flags,
 # and rejected-knob guardrails to chonk_launch.py.
 

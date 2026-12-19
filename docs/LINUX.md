@@ -20,7 +20,7 @@ Options:
 | --- | --- |
 | `--cuda-archs all` | Build the release arch set `75;86;89;120a-real` |
 | `--cuda-archs "86;89"` | Build an explicit CMake arch list |
-| `--v2` | Also apply `patches/chonk-v2-broadening.patch` |
+| `--v1.2`, `--v2` | Also apply `patches/chonk-v2-broadening.patch` and `patches/chonk-v2-sniper-strikes.patch` |
 | `--no-fetch` | Build an existing `--src` tree as-is |
 | `--vulkan` | Build the Vulkan backend instead of CUDA |
 | `--bundle-cuda-libs` | Copy cudart, cuBLAS and NCCL next to the binaries, for hosts with only the driver |

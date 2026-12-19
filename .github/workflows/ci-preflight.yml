@@ -30,6 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-dejavu-core
           git show-ref --verify --quiet refs/heads/main || git branch main origin/main
-          python -m pip install --quiet pytest pyyaml
+          python -m pip install --quiet pytest pyyaml pillow
           python -m pytest tests/ -v

@@ -232,14 +232,21 @@ SUMS_FILE="${TMP_DIR}/SHA256SUMS.txt"
 echo "Fetching checksum manifest from ${SUMS_URL}..."
 fetch_file "${SUMS_URL}" "${SUMS_FILE}"
 
-MATCH_LINE="$(grep -E "^[0-9a-fA-F]{64}[[:space:]]+\*?chonk-[^[:space:]]*-${TARGET_SUFFIX}$" "${SUMS_FILE}" | head -n 1 || true)"
-if [[ -z "${MATCH_LINE}" ]]; then
-  echo "error: no entry matching '*${TARGET_SUFFIX}' found in ${SUMS_URL}" >&2
+TARGET_SUFFIX_ESC="${TARGET_SUFFIX//./\\.}"
+MATCH_LINES="$(grep -E "^[0-9a-fA-F]{64}[[:space:]]+\*?chonk-[A-Za-z0-9._-]+-${TARGET_SUFFIX_ESC}$" "${SUMS_FILE}" || true)"
+MATCH_COUNT="$(printf '%s\n' "${MATCH_LINES}" | sed '/^$/d' | wc -l | tr -d '[:space:]')"
+if [[ "${MATCH_COUNT}" -ne 1 ]]; then
+  echo "error: expected exactly 1 entry matching '*${TARGET_SUFFIX}' in ${SUMS_URL}, found ${MATCH_COUNT}" >&2
   exit 1
 fi
+MATCH_LINE="$(printf '%s\n' "${MATCH_LINES}" | head -n 1)"
 
 EXPECTED_SHA="$(awk '{ print tolower($1) }' <<<"${MATCH_LINE}")"
 ASSET_NAME="$(awk '{ sub(/^\*/, "", $2); print $2 }' <<<"${MATCH_LINE}")"
+if [[ "${ASSET_NAME}" == *".."* || "${ASSET_NAME}" == *"/"* || "${ASSET_NAME}" == *"\\"* ]]; then
+  echo "error: unsafe asset filename in manifest: ${ASSET_NAME}" >&2
+  exit 1
+fi
 ASSET_URL="${DOWNLOAD_BASE}/${ASSET_NAME}"
 ARCHIVE_PATH="${TMP_DIR}/${ASSET_NAME}"
 
@@ -263,14 +270,32 @@ if [[ -z "${BUNDLE_ROOT}" || ! -x "${BUNDLE_ROOT}/bin/llama-server" ]]; then
   exit 1
 fi
 
-# Re-check right before deleting: the download can take a while.
+# Re-check right before atomic staged upgrade: the download can take a while.
 check_install_dir "${INSTALL_DIR}" || exit 2
-rm -rf -- "${INSTALL_DIR}"
-mkdir -p "$(dirname -- "${INSTALL_DIR}")" "${BIN_LINK_DIR}"
-mv "${BUNDLE_ROOT}" "${INSTALL_DIR}"
-printf 'chonk.cpp %s %s\n' "${VERSION}" "${EFF_BACKEND}" > "${INSTALL_DIR}/${INSTALL_MARKER}"
+INSTALL_PARENT="$(dirname -- "${INSTALL_DIR}")"
+mkdir -p "${INSTALL_PARENT}" "${BIN_LINK_DIR}"
+STAGE_DIR="${INSTALL_DIR}.stage.$$"
+BACKUP_DIR="${INSTALL_DIR}.bak.$$"
+SHIM_TMP="${SHIM_PATH}.tmp.$$"
+rm -rf -- "${STAGE_DIR}" "${BACKUP_DIR}" "${SHIM_TMP}"
 
-cat > "${SHIM_PATH}" <<EOF
+rollback_install() {
+  rm -rf -- "${STAGE_DIR}" "${SHIM_TMP}"
+  if [[ -d "${BACKUP_DIR}" ]]; then
+    rm -rf -- "${INSTALL_DIR}"
+    mv "${BACKUP_DIR}" "${INSTALL_DIR}" || true
+  fi
+}
+
+cp -a "${BUNDLE_ROOT}" "${STAGE_DIR}"
+printf 'chonk.cpp %s %s\n' "${VERSION}" "${EFF_BACKEND}" > "${STAGE_DIR}/${INSTALL_MARKER}"
+if [[ ! -x "${STAGE_DIR}/bin/llama-server" || ! -f "${STAGE_DIR}/chonk_launch.py" ]]; then
+  rm -rf -- "${STAGE_DIR}"
+  echo "error: staged bundle verification failed" >&2
+  exit 1
+fi
+
+cat > "${SHIM_TMP}" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 INSTALL_DIR="${INSTALL_DIR}"
@@ -292,7 +317,17 @@ if [[ "\${HAS_BACKEND}" -eq 0 ]]; then
 fi
 exec "${PY_BIN}" -B "\${INSTALL_DIR}/chonk_launch.py" --bin-dir "\${INSTALL_DIR}/bin" "\${EXTRA_BACKEND[@]}" "\$@"
 EOF
-chmod +x "${SHIM_PATH}"
+chmod +x "${SHIM_TMP}"
+
+if [[ -e "${INSTALL_DIR}" ]]; then
+  mv "${INSTALL_DIR}" "${BACKUP_DIR}" || { rm -rf -- "${STAGE_DIR}" "${SHIM_TMP}"; exit 1; }
+fi
+if ! mv "${STAGE_DIR}" "${INSTALL_DIR}" || ! mv -f "${SHIM_TMP}" "${SHIM_PATH}"; then
+  rollback_install
+  echo "error: install promotion failed; previous installation restored" >&2
+  exit 1
+fi
+rm -rf -- "${BACKUP_DIR}"
 
 echo ""
 echo "Installed chonk.cpp (${EFF_BACKEND}, GPU: ${GPU_NAME}, ${GPU_VRAM_GIB} GiB) to ${INSTALL_DIR}"

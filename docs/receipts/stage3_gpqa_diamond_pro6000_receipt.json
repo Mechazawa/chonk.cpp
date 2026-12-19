@@ -1,0 +1,32 @@
+{
+  "schema": "chonk-stage3-eval-v1",
+  "mode": "live",
+  "timestamp_utc": "2026-12-19T02:59:27.538317+00:00",
+  "hardware": "Vast.ai RTX PRO 6000 Max-Q 96GB resident (contract 66714425, sm_120a, chonk.cpp v2 3-patch)",
+  "model": "NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4",
+  "model_sha256": "e79d2191f53f239f8e136d73a755d0cec24f28c12bf636005b4f5465d9cd474a",
+  "draft_sha256": "62d56f8c3599cdc8299c33f05ce162053ca425027100b1edefb8ef8080f9069e",
+  "source_receipt": "gpqa_diamond_pro6000_live_receipt.json",
+  "source_receipt_sha256": "f0b0a90b888ae3796dc35c6fcf419cb853dc71d1eb4eda67afb7d0d72295d0ba",
+  "mainstream_evals": {
+    "gpqa": {
+      "status": "ok",
+      "ok": true,
+      "passed": 163,
+      "total": 198,
+      "score_pct": 82.32,
+      "natural_stop_passed": 163,
+      "natural_stop_total": 176,
+      "natural_stop_score_pct": 92.61,
+      "truncated_count": 22,
+      "max_tokens": 16384,
+      "wilson_95_ci_pct": [
+        76.41,
+        87.01
+      ],
+      "ci_95": "[76.4%, 87.0%] (95% Wilson CI)",
+      "summary": "163/198 overall at 16K cap (163/176 = 92.6% natural stop, 22 truncated)"
+    }
+  },
+  "signature_sha256": "8e58c409516b08ef732bb70c0c5a3bc71acfda4f72e750a60fa655d31ea899dd"
+}

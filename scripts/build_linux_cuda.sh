@@ -4,8 +4,8 @@ set -euo pipefail
 # Build chonk.cpp on Linux from source.
 #
 # Fetches llama.cpp at the pinned base commit, applies release_bundle/chonk-v1.1.patch
-# (and optionally patches/chonk-v2-broadening.patch), then builds llama-server,
-# llama-cli and llama-perplexity with CUDA (or Vulkan).
+# (and optionally patches/chonk-v2-broadening.patch + patches/chonk-v2-sniper-strikes.patch),
+# then builds llama-server, llama-cli and llama-perplexity with CUDA (or Vulkan).
 #
 # Usage:
 #   ./scripts/build_linux_cuda.sh [--src DIR] [--build-dir DIR] [--cuda-archs ARCHS]
@@ -22,6 +22,7 @@ LLAMA_CPP_REPO="${LLAMA_CPP_REPO:-https://github.com/ggml-org/llama.cpp.git}"
 LLAMA_CPP_BASE_SHA="${LLAMA_CPP_BASE_SHA:-80ca635e13fe0baadbb82861e5937b0400ce7ba2}"
 V1_PATCH="${ROOT_DIR}/release_bundle/chonk-v1.1.patch"
 V2_PATCH="${ROOT_DIR}/patches/chonk-v2-broadening.patch"
+V2_SNIPER_PATCH="${ROOT_DIR}/patches/chonk-v2-sniper-strikes.patch"
 
 SRC_DIR="${ROOT_DIR}/llama_src"
 BUILD_DIR=""
@@ -45,7 +46,7 @@ Options:
   --build-dir DIR      CMake build dir (default: <src>/build)
   --cuda-archs ARCHS   auto (default, from nvidia-smi), all, native, or a CMake list like "86;89"
   --build-type TYPE    CMake build type (default: Release)
-  --v2                 Also apply patches/chonk-v2-broadening.patch on top of v1.1
+  --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
   --bundle-cuda-libs   Copy the CUDA runtime libs (cudart, cuBLAS, NCCL) next to the
@@ -67,7 +68,7 @@ while [[ $# -gt 0 ]]; do
     --cuda-archs) CUDA_ARCHS="$2"; shift 2 ;;
     --build-type) BUILD_TYPE="$2"; shift 2 ;;
     -j|--jobs) JOBS="$2"; shift 2 ;;
-    --v2) APPLY_V2=1; shift ;;
+    --v1.2|--v2) APPLY_V2=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
     --bundle-cuda-libs) BUNDLE_CUDA_LIBS=1; shift ;;
@@ -164,14 +165,21 @@ prepare_source() {
     fi
   fi
 
+  if [[ "${APPLY_V2}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${V2_SNIPER_PATCH}" >/dev/null 2>&1; then
+    echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}") + $(basename -- "${V2_SNIPER_PATCH}")"
+    return 0
+  fi
+
   if [[ "${APPLY_V2}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${V2_PATCH}" >/dev/null 2>&1; then
     echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}")"
+    apply_patch "${V2_SNIPER_PATCH}" error
     return 0
   fi
 
   apply_patch "${V1_PATCH}" nowarn
   if [[ "${APPLY_V2}" -eq 1 ]]; then
     apply_patch "${V2_PATCH}" error
+    apply_patch "${V2_SNIPER_PATCH}" error
   fi
 }
 
@@ -192,6 +200,7 @@ else
   resolve_cuda_archs
   CMAKE_ARGS+=(
     "-DGGML_CUDA=ON"
+    "-DGGML_VULKAN=OFF"
     "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
     "-DGGML_CUDA_FA_QUANTS=all"
   )

@@ -91,11 +91,23 @@ def test_amd_12gb_vulkan_profile() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. Linux vs Windows Headroom Margins & 96GB Resident-VRAM Mode
+# 2. Measured Linux vs Windows Headroom Margins & 96GB Resident-VRAM Mode
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("tier", ["12GB", "16GB", "24GB", "32GB", "48GB", "96GB"])
-def test_linux_tighter_fitt_than_windows(tier: str) -> None:
+@pytest.mark.parametrize(
+    ("tier", "expected_win_fitt", "expected_linux_fitt"),
+    [
+        ("12GB", 1536, 2304),
+        ("16GB", 1638, 2560),
+        ("24GB", 3776, 3072),
+        ("32GB", 2560, 2560),
+        ("48GB", 2560, 2560),
+        ("96GB", 2048, 1536),
+    ],
+)
+def test_measured_linux_and_windows_fitt_profiles(
+    tier: str, expected_win_fitt: int, expected_linux_fitt: int
+) -> None:
     win_plan = cl.create_launch_plan(
         bin_dir=Path("C:/bin"),
         model=Path("C:/models/qwen4-35b-a3b.gguf"),
@@ -110,7 +122,8 @@ def test_linux_tighter_fitt_than_windows(tier: str) -> None:
         vram_tier=tier,
         dry_run=True,
     )
-    assert lin_plan.profile.fitt_mib < win_plan.profile.fitt_mib
+    assert win_plan.profile.fitt_mib == expected_win_fitt
+    assert lin_plan.profile.fitt_mib == expected_linux_fitt
     assert win_plan.cmd[0].endswith("llama-server.exe")
     assert lin_plan.cmd[0].endswith("/llama-server")
 
@@ -172,25 +185,29 @@ def test_multiuser_np_bumps_max_in_graph_to_32() -> None:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize(
-    ("model_name", "expected_family", "expect_gdp3", "expected_spec_type"),
+    ("model_path", "expected_family", "expect_gdp3", "expected_prefetch", "expected_spec_type"),
     [
-        ("NemoChonk-Nano-95B-Q8_0-MXFP4.gguf", "nemochonk", True, "draft-mtp"),
-        ("Qwen4-35B-A3B-Q4_K_M.gguf", "qwen4-moe", False, "draft-mtp"),
-        ("Qwen3.5-MoE-35B-A3B.gguf", "qwen4-moe", False, "draft-mtp"),
-        ("Qwen3Next-80B-A3B.gguf", "qwen4-moe", False, "draft-mtp"),
-        ("DeepSeek-V3-0324-UD-Q4_K_XL.gguf", "deepseek-moe", False, "draft-mtp"),
-        ("Mixtral-8x22B-Instruct-Q4_K_M.gguf", "mixtral", False, "draft"),
+        ("/models/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf", "nemochonk", True, "1", "draft-mtp"),
+        ("/models/Qwen4-35B-A3B-Q4_K_M.gguf", "qwen4-moe", False, "0", "draft-mtp"),
+        ("/opt/chonk.cpp/Qwen4-35B-A3B.gguf", "qwen4-moe", False, "0", "draft-mtp"),
+        ("/models/Qwen3.5-MoE-35B-A3B.gguf", "qwen4-moe", False, "0", "draft-mtp"),
+        ("/models/Qwen3Next-80B-A3B.gguf", "qwen4-moe", False, "0", "draft-mtp"),
+        (r"C:\chonk\models\DeepSeek-V3-0324-UD-Q4_K_XL.gguf", "deepseek-moe", False, "0", "draft-mtp"),
+        ("/chonk.cpp/Mixtral-8x22B-Instruct-Q4_K_M.gguf", "mixtral", False, "0", "draft-simple"),
+        ("/models/llama-3.3-70b-q4.gguf", "generic", False, "0", "draft-mtp"),
+        ("/opt/qwen4/model.gguf", "generic", False, "0", "draft-mtp"),
     ],
 )
 def test_model_family_detection_and_flags(
-    model_name: str,
+    model_path: str,
     expected_family: str,
     expect_gdp3: bool,
+    expected_prefetch: str,
     expected_spec_type: str,
 ) -> None:
     plan = cl.create_launch_plan(
         bin_dir=Path("/bin"),
-        model=Path(f"/models/{model_name}"),
+        model=Path(model_path),
         draft=Path("/models/draft.gguf"),
         os_override="linux",
         vram_tier="24GB",
@@ -198,8 +215,87 @@ def test_model_family_detection_and_flags(
     )
     assert plan.model_family == expected_family
     assert ("LLAMA_NEMOCHONK_GDP3" in plan.env) is expect_gdp3
-    assert plan.env["LLAMA_CHONK_MOE_PREFETCH"] == "1"
+    assert plan.env["LLAMA_CHONK_MOE_PREFETCH"] == expected_prefetch
+    assert plan.env["LLAMA_NEMOCHONK_MOE_PREFETCH"] == expected_prefetch
     assert plan.cmd[plan.cmd.index("--spec-type") + 1] == expected_spec_type
+
+
+def test_experimental_prefetch_opt_in_and_cpu_share_env_guard() -> None:
+    opted_in = cl.create_launch_plan(
+        bin_dir=Path("/bin"),
+        model=Path("/opt/chonk.cpp/Qwen4-35B-A3B.gguf"),
+        draft=Path("/models/mtp.gguf"),
+        os_override="linux",
+        vram_tier="16GB",
+        experimental_prefetch=True,
+        dry_run=True,
+    )
+    assert opted_in.model_family == "qwen4-moe"
+    assert opted_in.env["LLAMA_CHONK_MOE_PREFETCH"] == "1"
+    assert opted_in.env["LLAMA_MOE_CACHE_SPLIT_JOIN"] == "0"
+    assert opted_in.env["LLAMA_MOE_PREFILL_STREAM_LOOKAHEAD"] == "0"
+
+    # Vulkan -ot regex must be comma-free and exact for cutoffs >= 10
+    for cutoff in (0, 3, 9, 10, 19, 90, 95, 100, 128):
+        pat = cl.build_vulkan_ot_pattern(cutoff)
+        assert "," not in pat, f"comma in -ot pattern for cutoff={cutoff}: {pat}"
+        rx = re.compile(pat.removesuffix("=CPU"))
+        for il in range(max(0, cutoff - 3), cutoff):
+            assert rx.search(f"blk.{il}.ffn_gate_up_exps.weight") is None, f"cutoff={cutoff} matched {il}"
+        for il in (cutoff, cutoff + 1, cutoff + 15, 250):
+            assert rx.search(f"blk.{il}.ffn_gate_up_exps.weight") is not None, f"cutoff={cutoff} missed {il}"
+
+    # Invalid --vram-tier returns exit code 2 cleanly instead of uncaught traceback
+    assert cl.main(["--dry-run", "--vram-tier", "13GB", "-m", "/models/NemoChonk.gguf"]) == 2
+
+    sniper_opted_in = cl.create_launch_plan(
+        bin_dir=Path("/bin"),
+        model=Path("/models/NemoChonk-Nano-95B.gguf"),
+        os_override="linux",
+        vram_tier="24GB",
+        experimental_sniper=True,
+        dry_run=True,
+    )
+    assert sniper_opted_in.env["LLAMA_MOE_CACHE_SPLIT_JOIN"] == "1"
+    assert sniper_opted_in.env["LLAMA_MOE_PREFILL_STREAM_LOOKAHEAD"] == "1"
+
+    bad_cpu_share = cl.LaunchPlan(
+        os_name=opted_in.os_name,
+        backend=opted_in.backend,
+        model_family=opted_in.model_family,
+        gpu=opted_in.gpu,
+        profile=opted_in.profile,
+        env={**opted_in.env, "LLAMA_ARG_MOE_CACHE_CPU_SHARE": "0.25"},
+        cmd=list(opted_in.cmd),
+        rejected_knobs_off=opted_in.rejected_knobs_off,
+    )
+    with pytest.raises(cl.LaunchConfigError, match="must be 0 during speculative drafting"):
+        cl.validate_launch_plan(bad_cpu_share)
+
+    # Ambient LLAMA_ARG_MODEL_DRAFT + LLAMA_ARG_MOE_CACHE_CPU_SHARE must also fail closed
+    no_cli_draft = cl.create_launch_plan(
+        bin_dir=Path("/bin"),
+        model=Path("/models/NemoChonk-Nano-95B.gguf"),
+        os_override="linux",
+        vram_tier="24GB",
+        dry_run=True,
+    )
+    bad_env_draft = cl.LaunchPlan(
+        os_name=no_cli_draft.os_name,
+        backend=no_cli_draft.backend,
+        model_family=no_cli_draft.model_family,
+        gpu=no_cli_draft.gpu,
+        profile=no_cli_draft.profile,
+        env={
+            **no_cli_draft.env,
+            "LLAMA_ARG_MODEL_DRAFT": "/models/mtp.gguf",
+            "LLAMA_ARG_MOE_CACHE_CPU_SHARE": "0.25",
+        },
+        cmd=list(no_cli_draft.cmd),
+        rejected_knobs_off=no_cli_draft.rejected_knobs_off,
+    )
+    with pytest.raises(cl.LaunchConfigError, match="must be 0 during speculative drafting"):
+        cl.validate_launch_plan(bad_env_draft)
 
 
 # ---------------------------------------------------------------------------
@@ -272,8 +368,8 @@ def test_dry_run_and_json_export_never_invoke_subprocesses(
     file_obj = json.loads(json_out.read_text(encoding="utf-8"))
     assert stdout_obj == file_obj
     assert stdout_obj["profile"]["tier"] == "48GB"
-    assert stdout_obj["profile"]["fitt_mib"] == 1792
-    assert stdout_obj["env"]["LLAMA_CHONK_MOE_PREFETCH"] == "1"
+    assert stdout_obj["profile"]["fitt_mib"] == 2560
+    assert stdout_obj["env"]["LLAMA_CHONK_MOE_PREFETCH"] == "0"
 
 
 # ---------------------------------------------------------------------------
@@ -316,8 +412,12 @@ def test_cpp_broadening_patch_integrity_and_apply_check() -> None:
     assert "LLAMA_NEMOCHONK_MOE_PREFETCH" in text
     assert "configured_max_in_graph" in text
     assert "after_lookup" in text
+    assert "between_passes" in text
+    assert "defer_after_lookup" in text
     for rel_path in (
+        "src/llama-graph.cpp",
         "src/llama-moe-cache.cpp",
+        "src/llama-moe-cache.h",
         "src/models/qwen4exp.cpp",
         "src/models/qwen35moe.cpp",
         "src/models/qwen3next.cpp",

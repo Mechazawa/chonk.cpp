@@ -1,18 +1,15 @@
 name: Release Prebuilt Binaries
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       apply_v2_broadening:
-        description: "Apply v2 broadening patch on top of chonk-v1.1.patch (true for v2.0+, false for v1.1 hotfix)"
+        description: "Apply broadening + Sniper patches on top of chonk-v1.1.patch (true for v1.2+, false for v1.1 hotfix)"
         required: false
         type: boolean
         default: true
       release_tag:
-        description: "Optional tag name for workflow_dispatch release upload (defaults to github.ref_name if tag, else v2.0.0-rc1)"
+        description: "Tag name for workflow_dispatch release upload (defaults to v1.2.0)"
         required: false
         type: string
         default: ""
@@ -21,9 +18,14 @@ on:
         required: false
         type: boolean
         default: true
+      cuda_fa_quants:
+        description: "GGML_CUDA_FA_QUANTS value ('all' for full 64-pair GA builds, 'q8_0-q8_0;f16-f16;q4_0-q4_0' for fast RC builds)"
+        required: false
+        type: string
+        default: "all"
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   LLAMA_CPP_BASE_SHA: "80ca635e13fe0baadbb82861e5937b0400ce7ba2"
@@ -39,9 +41,13 @@ jobs:
       version: ${{ steps.cfg.outputs.version }}
       apply_v2: ${{ steps.cfg.outputs.apply_v2 }}
       draft: ${{ steps.cfg.outputs.draft }}
+      prerelease: ${{ steps.cfg.outputs.prerelease }}
+      cuda_fa_quants: ${{ steps.cfg.outputs.cuda_fa_quants }}
     steps:
       - name: Checkout chonk.cpp
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python and run CPU-only preflight tests
         uses: actions/setup-python@v5
@@ -52,36 +58,50 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --quiet pytest pyyaml
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-dejavu-core
+          git show-ref --verify --quiet refs/heads/main || git branch main origin/main
+          python -m pip install --quiet pytest pyyaml pillow
           python -m pytest tests/ -v
 
       - name: Determine release version and patch mode
         id: cfg
         shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_APPLY_V2: ${{ inputs.apply_v2_broadening }}
+          INPUT_DRAFT: ${{ inputs.draft_release }}
+          INPUT_CUDA_FA_QUANTS: ${{ inputs.cuda_fa_quants }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            if [[ -n "${{ inputs.release_tag }}" ]]; then
-              VERSION="${{ inputs.release_tag }}"
-            elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-              VERSION="${GITHUB_REF_NAME}"
-            else
-              VERSION="v2.0.0-rc1"
-            fi
-            APPLY_V2="${{ inputs.apply_v2_broadening }}"
-            DRAFT="${{ inputs.draft_release }}"
-          else
+          PRERELEASE="false"
+          if [[ -n "${INPUT_RELEASE_TAG}" ]]; then
+            VERSION="${INPUT_RELEASE_TAG}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF_NAME}"
-            if [[ "${VERSION}" == v1.* ]]; then
-              APPLY_V2="false"
-            else
-              APPLY_V2="true"
-            fi
-            DRAFT="false"
+          else
+            VERSION="v1.2.0"
+          fi
+          if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._-]+)?$ ]]; then
+            echo "Invalid release_tag: ${VERSION}" >&2
+            exit 1
+          fi
+          APPLY_V2="${INPUT_APPLY_V2:-true}"
+          DRAFT="${INPUT_DRAFT:-true}"
+          FA_QUANTS="${INPUT_CUDA_FA_QUANTS:-all}"
+          FA_RE='^[A-Za-z0-9_;-]+$'
+          if [[ ! "${FA_QUANTS}" =~ ${FA_RE} ]]; then
+            echo "Invalid cuda_fa_quants: ${FA_QUANTS}" >&2
+            exit 1
+          fi
+          if [[ "${VERSION}" == *-rc* || "${VERSION}" == *-alpha* || "${VERSION}" == *-beta* ]]; then
+            PRERELEASE="true"
+            DRAFT="true"
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "apply_v2=${APPLY_V2}" >> "${GITHUB_OUTPUT}"
           echo "draft=${DRAFT}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "cuda_fa_quants=${FA_QUANTS}" >> "${GITHUB_OUTPUT}"
 
   build:
     name: Build (${{ matrix.target }})
@@ -134,7 +154,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-${{ needs.resolve-config.outputs.apply_v2 }}-${{ hashFiles('release_bundle/chonk-v1.1.patch', 'patches/chonk-v2-broadening.patch') }}
+          key: ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-${{ needs.resolve-config.outputs.apply_v2 }}-${{ hashFiles('release_bundle/chonk-v1.1.patch', 'patches/chonk-v2-broadening.patch', 'patches/chonk-v2-sniper-strikes.patch') }}
           restore-keys: |
             ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-
 
@@ -277,8 +297,11 @@ jobs:
             echo "Checking patches/chonk-v2-broadening.patch..."
             git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2-broadening.patch"
             git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2-broadening.patch"
+            echo "Checking patches/chonk-v2-sniper-strikes.patch..."
+            git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2-sniper-strikes.patch"
+            git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2-sniper-strikes.patch"
           else
-            echo "Skipping v2 broadening patch (v1.1 hotfix mode)."
+            echo "Skipping v2 broadening and sniper patches (v1.1 hotfix mode)."
           fi
 
       - name: Configure and build (Linux)
@@ -302,7 +325,7 @@ jobs:
             CMAKE_FLAGS+=(
               -DGGML_CUDA=ON
               -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS}"
-              -DGGML_CUDA_FA_ALL_QUANTS=ON
+              -DGGML_CUDA_FA_QUANTS="${{ needs.resolve-config.outputs.cuda_fa_quants }}"
               -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
             )
           else
@@ -326,7 +349,7 @@ jobs:
               -DLLAMA_BUILD_TESTS=OFF ^
               -DGGML_CUDA=ON ^
               "-DCMAKE_CUDA_ARCHITECTURES=%CUDA_ARCHS%" ^
-              -DGGML_CUDA_FA_ALL_QUANTS=ON || exit /b 1
+              "-DGGML_CUDA_FA_QUANTS=${{ needs.resolve-config.outputs.cuda_fa_quants }}" || exit /b 1
           ) else (
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
               -DLLAMA_CURL=OFF ^
@@ -394,6 +417,7 @@ jobs:
           backend=${{ matrix.backend }}
           llama_cpp_base=${LLAMA_CPP_BASE_SHA}
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
+          apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
           cuda_archs=${CUDA_ARCHS}
           EOF
 
@@ -461,6 +485,7 @@ jobs:
           backend=${{ matrix.backend }}
           llama_cpp_base=$env:LLAMA_CPP_BASE_SHA
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
+          apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
           cuda_archs=$env:CUDA_ARCHS
           "@ | Set-Content -Path (Join-Path $stage "BUNDLE_INFO.txt") -Encoding UTF8
 
@@ -481,6 +506,8 @@ jobs:
     name: Generate SHA256SUMS and Publish Release
     needs: [resolve-config, build]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Download all bundle artifacts
         uses: actions/download-artifact@v4
@@ -502,8 +529,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.resolve-config.outputs.version }}
+          target_commitish: ${{ github.sha }}
           name: "chonk.cpp ${{ needs.resolve-config.outputs.version }}"
           draft: ${{ needs.resolve-config.outputs.draft == 'true' }}
+          prerelease: ${{ needs.resolve-config.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: |
             dist/chonk-*.tar.gz

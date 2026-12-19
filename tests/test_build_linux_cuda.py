@@ -116,10 +116,12 @@ def test_v1_patch_applied_and_v2_only_with_flag(tmp_path: Path) -> None:
 
     v2 = _cmd_lines(_ok(_run(tmp_path, "--v2", gpu_caps=["8.6"])))
     applies = [line for line in v2 if " apply " in line]
-    assert len(applies) == 2
+    assert len(applies) == 3
     assert applies[0].endswith("release_bundle/chonk-v1.1.patch")
     assert applies[1].endswith("patches/chonk-v2-broadening.patch")
+    assert applies[2].endswith("patches/chonk-v2-sniper-strikes.patch")
     assert "--whitespace=error" in applies[1]
+    assert "--whitespace=error" in applies[2]
 
 
 def test_step_order_fetch_patch_configure_build(tmp_path: Path) -> None:
@@ -128,10 +130,11 @@ def test_step_order_fetch_patch_configure_build(tmp_path: Path) -> None:
         "fetch": next(i for i, c in enumerate(cmds) if " fetch " in c),
         "v1": next(i for i, c in enumerate(cmds) if "chonk-v1.1.patch" in c),
         "v2": next(i for i, c in enumerate(cmds) if "chonk-v2-broadening.patch" in c),
+        "sniper": next(i for i, c in enumerate(cmds) if "chonk-v2-sniper-strikes.patch" in c),
         "configure": next(i for i, c in enumerate(cmds) if c.startswith("+ cmake -S ")),
         "build": next(i for i, c in enumerate(cmds) if c.startswith("+ cmake --build ")),
     }
-    assert idx["fetch"] < idx["v1"] < idx["v2"] < idx["configure"] < idx["build"]
+    assert idx["fetch"] < idx["v1"] < idx["v2"] < idx["sniper"] < idx["configure"] < idx["build"]
     build = cmds[idx["build"]]
     for target in ("llama-server", "llama-cli", "llama-perplexity"):
         assert target in build

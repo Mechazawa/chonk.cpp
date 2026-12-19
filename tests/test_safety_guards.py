@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -289,5 +290,36 @@ def test_install_ps1_has_install_dir_guard() -> None:
     text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
     assert "function Assert-ChonkInstallDir" in text
     guard_idx = text.rindex("Assert-ChonkInstallDir $InstallDir")
-    assert guard_idx < text.index("Remove-Item -Path $InstallDir -Recurse -Force")
+    assert guard_idx < text.index("Move-Item -LiteralPath $stageDir -Destination $installFull")
+    assert "Remove-Item -Path $InstallDir -Recurse -Force" not in text
     assert ".chonk-install" in text
+    assert "$backupDir" in text
+
+
+def test_public_repo_hygiene_no_local_paths_or_internal_queues() -> None:
+    """Block personal scratch paths, internal social queues, and raw GPQA Q&A from git-tracked files."""
+    tracked = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files"], text=True
+    ).splitlines()
+    scratch_rx = re.compile(r"\.t3[/\\]scr" + r"atch|C:[/\\]Users[/\\]An" + r"dy", re.I)
+    queue_name = "SIGNAL_" + "ROLLOUT_QUEUE"
+    gpqa_qa_rx = re.compile(r'"correct_an' + r'swer"\s*:|"gold_let' + r'ter"\s*:')
+
+    violations: list[str] = []
+    for rel in tracked:
+        assert queue_name not in rel, f"Internal queue file must never be tracked: {rel}"
+        if rel.startswith(("release_bundle/", "docs/receipts/rtx3090_")) or rel.endswith(
+            (".png", ".gif", ".jpg", ".ico", ".pdf")
+        ):
+            continue
+        p = ROOT / rel
+        if not p.is_file():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        if scratch_rx.search(txt):
+            violations.append(f"{rel}: personal local/scratch path")
+        if queue_name in txt:
+            violations.append(f"{rel}: internal queue reference")
+        if rel.startswith("docs/receipts/") and gpqa_qa_rx.search(txt):
+            violations.append(f"{rel}: raw GPQA Q&A fields in public receipt")
+    assert not violations, "Public-repo hygiene violations:\n" + "\n".join(violations)
