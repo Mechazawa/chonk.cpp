@@ -344,3 +344,90 @@ def test_public_repo_hygiene_no_local_paths_or_internal_queues() -> None:
             except json.JSONDecodeError:
                 pass
     assert not violations, "Public-repo hygiene violations:\n" + "\n".join(violations)
+
+
+# ---------------------------------------------------------------------------
+# Vision (--mmproj) and Issue #7 throughput/VRAM warnings
+# ---------------------------------------------------------------------------
+
+def test_mmproj_and_no_mmproj_offload_flags(tmp_path: Path) -> None:
+    model = _sparse(tmp_path / "NemoChonk.gguf", 50 * GIB)
+    mmproj = _sparse(tmp_path / "mmproj-Q8_0.gguf", 2 * GIB)
+
+    plan_gpu = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=model,
+        mmproj=mmproj,
+        os_override="linux",
+        vram_tier="24GB",
+    )
+    assert "--mmproj" in plan_gpu.cmd
+    assert plan_gpu.cmd[plan_gpu.cmd.index("--mmproj") + 1] == str(mmproj).replace("\\", "/")
+    assert "--no-mmproj-offload" not in plan_gpu.cmd
+
+    warns_gpu = cl.collect_launch_warnings(plan_gpu, model=model, mmproj=mmproj, no_mmproj_offload=False)
+    assert any("--no-mmproj-offload" in w and "1.83 GiB" in w for w in warns_gpu)
+
+    plan_cpu = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=model,
+        mmproj=mmproj,
+        no_mmproj_offload=True,
+        os_override="linux",
+        vram_tier="24GB",
+    )
+    assert "--no-mmproj-offload" in plan_cpu.cmd
+    warns_cpu = cl.collect_launch_warnings(plan_cpu, model=model, mmproj=mmproj, no_mmproj_offload=True)
+    assert not any("--no-mmproj-offload" in w for w in warns_cpu)
+
+    # Host RAM estimate includes mmproj when kept on CPU
+    est_cpu = cl.estimate_host_ram_bytes(plan_cpu.profile, model=model, mmproj=mmproj, no_mmproj_offload=True)
+    est_gpu = cl.estimate_host_ram_bytes(plan_gpu.profile, model=model, mmproj=mmproj, no_mmproj_offload=False)
+    assert est_cpu == est_gpu + 2 * GIB
+
+    with pytest.raises(cl.LaunchConfigError, match="--no-mmproj-offload requires --mmproj"):
+        cl.create_launch_plan(
+            bin_dir=Path("/opt/chonk/bin"),
+            model=model,
+            no_mmproj_offload=True,
+            os_override="linux",
+            vram_tier="24GB",
+        )
+
+
+def test_issue7_low_cache_and_large_ubatch_warnings(tmp_path: Path) -> None:
+    model = _sparse(tmp_path / "NemoChonk.gguf", 50 * GIB)
+
+    # Default 24GB uses -ub 4096 -> triggers large -ub warning
+    plan_default = _plan(model, tier="24GB")
+    warns_default = cl.collect_launch_warnings(plan_default, model=model)
+    assert any("-ub 4096" in w and "3.8 GiB" in w and "UD-Q8_K_XL" in w for w in warns_default)
+
+    # Explicit --ubatch 512 clears the large -ub warning
+    plan_ub512 = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=model,
+        ubatch=512,
+        os_override="linux",
+        vram_tier="24GB",
+    )
+    assert plan_ub512.cmd[plan_ub512.cmd.index("-ub") + 1] == "512"
+    warns_ub512 = cl.collect_launch_warnings(plan_ub512, model=model)
+    assert not any("-ub " in w and "3.8 GiB" in w for w in warns_ub512)
+
+    # Small explicit --cache-mib (< 25% of MoE weights) triggers low-cache warning
+    plan_small_cache = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=model,
+        ubatch=512,
+        cache_mib=6000,
+        os_override="linux",
+        vram_tier="24GB",
+    )
+    warns_small = cl.collect_launch_warnings(plan_small_cache, model=model, cache_mib=6000)
+    assert any("< 25%" in w and "UD-Q8_K_XL" in w for w in warns_small)
+
+    # >= 25% cache does not trigger low-cache warning
+    warns_ok = cl.collect_launch_warnings(plan_ub512, model=model, cache_mib=13000)
+    assert not any("< 25%" in w for w in warns_ok)
+

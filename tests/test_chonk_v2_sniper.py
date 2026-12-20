@@ -63,6 +63,7 @@ def test_sniper_patch_expected_files_and_headers() -> None:
         "ggml/src/ggml-cuda/graph.cuh",
         "ggml/src/ggml-cuda/internal-ops.cu",
         "ggml/src/ggml-cuda/internal-ops.cuh",
+        "src/llama-context.cpp",
         "src/llama-moe-cache.cpp",
         "src/llama-moe-cache.h",
     )
@@ -173,6 +174,23 @@ def test_p1_fix3_ngram_mod_acceptance_accounting_and_result_q_invariant() -> Non
     assert "sinfos[seq_id].n_draft_last = n_draft;" in text
     assert "impl->on_draft_truncated(seq_id, result.size());" in text
     assert "GGML_ASSERT(result_q.empty() || result_q.size() == result.size());" in text
+
+
+def test_issue9_borrow_reserve_realloc_and_watch_guards() -> None:
+    text = PATCH_SNIPER.read_text(encoding="utf-8")
+
+    # Issue #9: borrow margin (>= 64 MiB), VRAM headroom (>= 256 MiB), and skip borrow on multi-split pp
+    assert "moe_borrow_margin(size_t need)" in text
+    assert "moe_borrow_budget(" in text
+    assert "skipping MoE cache borrowing because pp graph has splits" in text
+    assert "insufficient headroom for MoE cache borrowing" in text
+    # Unconditional borrow_invalidate() on every sched_graph_realloc before backend_ids_changed early return
+    assert "lctx->moe_cache->borrow_invalidate();" in text
+    # Atomic rollback in borrow_create if init_dev fails on tight VRAM
+    assert "skipping MoE cache borrow" in text
+    # CUDA graph cache watches custom/cache_fill src[1] bank pointers too
+    assert "uint8_t kind;" in text
+    assert "node->op != GGML_OP_CUSTOM" in text
 
 
 def test_three_patch_stack_clean_apply_from_pinned_base(tmp_path: Path) -> None:

@@ -6,13 +6,13 @@ On an RTX 3090 with 24 GB of VRAM, `chonk.cpp` decodes `NemoChonk-Nano-95B-A7B` 
 
 The runtime caches frequently used experts in VRAM, overlaps PCIe expert fills with computation, and uses speculative decoding (`MTP-2`) with compact recurrent-state rollback.
 
-[Installation](#installation) | [Hardware Requirements](#hardware-requirements) | [Single-GPU Benchmarks](#single-gpu-benchmarks) | [Controlled Speedups](#controlled-same-host-speedups) | [Quality & Fidelity](#quality-and-fidelity) | [Concurrent Serving](#concurrent-serving) | [Linux Source Build](docs/LINUX.md)
+[Installation](#installation) | [Vision](#vision-mmproj) | [Hardware Requirements](#hardware-requirements) | [Single-GPU Benchmarks](#single-gpu-benchmarks) | [Controlled Speedups](#controlled-same-host-speedups) | [Quality & Fidelity](#quality-and-fidelity) | [Concurrent Serving](#concurrent-serving) | [FAQ](#faq-and-troubleshooting) | [Linux Source Build](docs/LINUX.md)
 
 ![Single-GPU Scaling across 12 GB to 96 GB GPUs](docs/visuals_v2/card1_v2_multigpu_scaling.png)
 
 ## Installation
 
-Prebuilt CUDA 12.8 and Vulkan binaries with `SHA256SUMS.txt` verification and staged upgrade rollback (Python 3 and model weights are separate prerequisites; latest release: [`v1.2.1`](https://github.com/V3sr/chonk.cpp/releases/tag/v1.2.1)):
+Prebuilt CUDA 12.8 and Vulkan binaries with `SHA256SUMS.txt` verification and staged upgrade rollback (portable x86-64 AVX2+FMA CPU baseline without host-only GFNI or AVX-512 instructions; Python 3 and model weights are separate prerequisites; latest release: [`v1.2.2`](https://github.com/V3sr/chonk.cpp/releases/tag/v1.2.2)):
 
 **Linux:**
 ```bash
@@ -33,6 +33,30 @@ chonk --model /path/to/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf \
 - **Weights:** [NemoChonk-Nano-95B Q8_0-MXFP4 + MTP-2 draft](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF) (`49.72 GiB` target, `1.80 GiB` draft).
 - **Linux source build:** `./scripts/build_linux_cuda.sh --v1.2` (see [docs/LINUX.md](docs/LINUX.md)).
 - **Google Colab G4 (96 GB RTX PRO 6000):** [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/V3sr/chonk.cpp/blob/main/release_bundle/colab_g4_nemochonk_nano.ipynb) ([setup notes](release_bundle/COLAB_G4_GUIDE.md))
+
+## Vision (`--mmproj`)
+
+`chonk.cpp` bundles upstream `llama.cpp` `mtmd` multimodal support (including Pixtral vision for `NemoChonk-Nano-95B`). Download a matching multimodal projector file and pass `--mmproj`:
+
+- **Recommended for 12-24 GB GPUs:** [`mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf`](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/blob/main/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf) (`1.83 GB` / `1.70 GiB`)
+- **Full precision:** [`mmproj-BF16.gguf`](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/blob/main/mmproj-BF16.gguf) (`3.38 GB` / `3.14 GiB`)
+
+**With `chonk_launch.py`:**
+```bash
+chonk --model /path/to/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf \
+      --draft /path/to/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf \
+      --mmproj /path/to/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf \
+      --no-mmproj-offload
+```
+
+**Direct `llama-server`:**
+```bash
+llama-server -m /path/to/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf \
+             --mmproj /path/to/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf \
+             --no-mmproj-offload -cmoe --moe-cache-fit
+```
+
+On GPUs with 24 GB VRAM or less, keep `--no-mmproj-offload` enabled so the vision encoder runs on CPU instead of consuming `1.7-3.1 GiB` of VRAM that would otherwise hold cached MoE experts.
 
 ## Hardware Requirements
 
@@ -111,6 +135,25 @@ On a single 24 GB RTX 3090 running `NemoChonk-Nano-95B` (`Q8_0-MXFP4`, 128 outpu
 | **8** | **209.1 tok/s** | **87.8%** | **47.8 MiB/tok** |
 
 *(Wall-clock aggregate = total output tokens divided by elapsed time, including prompt processing.)*
+
+## FAQ and Troubleshooting
+
+### Why am I seeing ~40-50 tok/s instead of 91-108 tok/s on a 24 GB GPU?
+
+The `108.2 tok/s` (Linux cloud host) and `91.3 tok/s` (Windows 11 desktop) receipts use [`V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF`](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF) (`Q8_0-MXFP4`, `49.72 GiB` target + `1.80 GiB` MTP-2 draft), `16K` context, `-ub 512`, and `q8_0` KV cache. Common causes of lower throughput on 24 GB GPUs:
+
+1. **Heavier dense quant:** `UD-Q8_K_XL` keeps roughly `9.5 GiB` of dense weights in VRAM compared to `Q8_0-MXFP4`, leaving far less VRAM for the GPU MoE expert cache. When the expert cache drops below 25% of MoE weights, PCIe miss traffic dominates decode.
+2. **Large micro-batch (`-ub 4096`):** Raising `-ub` to `4096` reserves roughly `3.8 GiB` of VRAM for compute buffers on a 24 GB card, directly shrinking the MoE cache. Use `-ub 512` (the `chonk_launch.py` default) unless you have 32 GB+ VRAM.
+3. **Host RAM and PCIe width:** `NemoChonk-Nano-95B` requires at least `64 GB` of host RAM so cold experts stay resident in RAM instead of paging to disk. PCIe lane width (x16 vs x8 or x4) also directly scales cold expert transfer speed.
+4. **Windows vs Linux host overhead:** On the same RTX 3090 desktop, Windows 11 WDDM measures `91.3 tok/s` (4K decode, 3-run median) compared to `108.2 tok/s` on a dedicated Linux cloud host with `252-1,008 GiB` RAM.
+
+### What is the `pattern ^ses` log message on startup?
+
+The `pattern ^ses` tokenizer regex warning comes from pinned upstream `llama.cpp` (`b13511` / `80ca635e`) and is harmless during inference.
+
+### Why did `v1.2.0` throw `SIGILL` on older CPUs?
+
+Early `v1.2.0` prebuilt Linux archives leaked host GFNI (`vgf2p8affineqb`) instructions into `libggml-cpu`. Starting with `v1.2.1`/`v1.2.2`, all prebuilt Linux and Windows release archives compile with `-DGGML_NATIVE=OFF` targeting portable x86-64 AVX2+FMA, and CI runs `scripts/verify_linux_bundle_isa.py` to fail closed if any GFNI or AVX-512 instruction appears.
 
 ## Implementation
 
