@@ -1346,6 +1346,12 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if warning:
             print(warning, file=sys.stderr)
+    if args.disk_stream and args.draft is not None:
+        print(
+            "warning: --disk-stream with a draft model uploads the experts of draft tokens that are then rejected. "
+            "Without --draft the freed VRAM can go to --cache-mib, which was faster on a 12 GB card.",
+            file=sys.stderr,
+        )
 
     merged_env = os.environ.copy()
     for bad in REJECTED_ENV_VARS:
