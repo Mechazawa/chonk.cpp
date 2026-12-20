@@ -819,7 +819,10 @@ def build_server_cmd(
     host: str = "127.0.0.1",
     port: int = 8080,
     draft: Path | None = None,
+    mmproj: Path | None = None,
+    no_mmproj_offload: bool = False,
     ctx: int | None = None,
+    ubatch: int | None = None,
     threads: int | None = None,
     spec_depth: int | None = None,
     cache_mib: int = 0,
@@ -829,10 +832,16 @@ def build_server_cmd(
 ) -> list[str]:
     if not math.isfinite(temp) or temp < 0:
         raise LaunchConfigError("--temp must be finite and non-negative")
+    if no_mmproj_offload and mmproj is None:
+        raise LaunchConfigError("--no-mmproj-offload requires --mmproj")
+    if ubatch is not None and int(ubatch) <= 0:
+        raise LaunchConfigError(f"--ubatch must be > 0, got {ubatch}")
     if threads is None:
         threads = detect_physical_cores()
     server_bin = "llama-server.exe" if profile.os_name == "windows" else "llama-server"
     eff_ctx = profile.default_ctx if ctx is None else int(ctx)
+    eff_ubatch = profile.default_ubatch if ubatch is None else int(ubatch)
+    eff_batch = max(profile.default_batch, eff_ubatch)
     eff_depth = profile.default_spec_depth if spec_depth is None else int(spec_depth)
     exe_path = _target_path(bin_dir, profile.os_name)
     exe_full = (
@@ -852,8 +861,8 @@ def build_server_cmd(
         "-ctk", "q8_0",
         "-ctv", "q8_0",
         "-c", str(eff_ctx),
-        "-b", str(profile.default_batch),
-        "-ub", str(profile.default_ubatch),
+        "-b", str(eff_batch),
+        "-ub", str(eff_ubatch),
         "-np", str(profile.default_n_parallel),
         "-t", str(threads),
         "-tb", str(threads),
@@ -876,6 +885,11 @@ def build_server_cmd(
 
     if jinja:
         cmd.append("--jinja")
+
+    if mmproj is not None:
+        cmd.extend(["--mmproj", _target_path(mmproj, profile.os_name)])
+        if no_mmproj_offload:
+            cmd.append("--no-mmproj-offload")
 
     if draft is not None:
         spec_type = "draft-simple" if model_family == "mixtral" else "draft-mtp"
@@ -942,6 +956,8 @@ def create_launch_plan(
     bin_dir: Path,
     model: Path,
     draft: Path | None = None,
+    mmproj: Path | None = None,
+    no_mmproj_offload: bool = False,
     backend: str = "cuda",
     os_override: str = "auto",
     model_family: str = "auto",
@@ -950,6 +966,7 @@ def create_launch_plan(
     gpu_index: int = 0,
     n_parallel: int | None = None,
     ctx: int | None = None,
+    ubatch: int | None = None,
     threads: int | None = None,
     spec_depth: int | None = None,
     cache_mib: int = 0,
@@ -1008,7 +1025,10 @@ def create_launch_plan(
         host=host,
         port=port,
         draft=draft,
+        mmproj=mmproj,
+        no_mmproj_offload=no_mmproj_offload,
         ctx=ctx,
+        ubatch=ubatch,
         threads=threads,
         spec_depth=spec_depth,
         cache_mib=cache_mib,
@@ -1142,6 +1162,8 @@ def estimate_host_ram_bytes(
     *,
     model: Path,
     draft: Path | None = None,
+    mmproj: Path | None = None,
+    no_mmproj_offload: bool = False,
 ) -> int | None:
     """Conservative estimate of host RAM llama-server will pin for this plan.
 
@@ -1168,11 +1190,73 @@ def estimate_host_ram_bytes(
             draft_bytes = Path(draft).stat().st_size
         except OSError:
             draft_bytes = 0
+    mmproj_bytes = 0
+    if mmproj is not None and no_mmproj_offload:
+        try:
+            mmproj_bytes = Path(mmproj).stat().st_size
+        except OSError:
+            mmproj_bytes = 0
 
     experts_on_host = profile.backend == "vulkan" or profile.use_cmoe
     weights = target_bytes if experts_on_host else 0
     cache_ram = max(0, int(profile.cache_ram_mib)) * 1024 * 1024
-    return weights + draft_bytes + cache_ram + int(HOST_RAM_OVERHEAD_GIB * GIB)
+    return weights + draft_bytes + mmproj_bytes + cache_ram + int(HOST_RAM_OVERHEAD_GIB * GIB)
+
+
+def collect_launch_warnings(
+    plan: LaunchPlan,
+    *,
+    model: Path,
+    cache_mib: int = 0,
+    mmproj: Path | None = None,
+    no_mmproj_offload: bool = False,
+    allocated_cache_ratio: float | None = None,
+) -> list[str]:
+    """Return actionable throughput and VRAM warnings for this launch plan."""
+    warnings: list[str] = []
+
+    eff_ubatch = plan.profile.default_ubatch
+    if "-ub" in plan.cmd:
+        uidx = plan.cmd.index("-ub")
+        if uidx + 1 < len(plan.cmd):
+            try:
+                eff_ubatch = int(plan.cmd[uidx + 1])
+            except ValueError:
+                pass
+
+    if plan.backend == "cuda" and plan.profile.use_cmoe:
+        ratio = allocated_cache_ratio
+        if ratio is None and cache_mib > 0:
+            try:
+                target_bytes = Path(model).stat().st_size
+            except OSError:
+                target_bytes = 0
+            if target_bytes > 0:
+                moe_est_mib = max(1.0, (target_bytes * 0.90) / (1024 * 1024))
+                ratio = cache_mib / moe_est_mib
+        if ratio is not None and ratio < 0.25:
+            warnings.append(
+                f"warning: allocated MoE cache covers only ~{ratio * 100:.1f}% of MoE weights (< 25%), "
+                "which raises PCIe misses and lowers decode speed. Use Q8_0-MXFP4 "
+                "(V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF) instead of heavier dense quants "
+                "(UD-Q8_K_XL uses ~9.5 GiB dense), or lower -ub and -c to free VRAM for the expert cache."
+            )
+
+    if plan.backend == "cuda" and plan.profile.tier == "24GB" and eff_ubatch > 512:
+        warnings.append(
+            f"warning: -ub {eff_ubatch} on a 24 GB GPU can reserve up to ~3.8 GiB of compute buffer "
+            "(and heavy dense quants like UD-Q8_K_XL take ~9.5 GiB), reducing MoE expert cache headroom. "
+            "If decode speed is lower than expected, pass --ubatch 512 and use Q8_0-MXFP4 "
+            "(V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF)."
+        )
+
+    if mmproj is not None and not no_mmproj_offload and plan.profile.tier in ("12GB", "16GB", "24GB"):
+        warnings.append(
+            f"warning: --mmproj on a {plan.profile.tier} GPU uses ~1.83 GiB (Q8_0) or ~3.38 GiB (BF16) of VRAM, "
+            "reducing MoE expert cache capacity. Pass --no-mmproj-offload to keep the full MoE cache on GPU."
+        )
+
+    return warnings
 
 
 def check_host_ram(
@@ -1180,6 +1264,8 @@ def check_host_ram(
     *,
     model: Path,
     draft: Path | None = None,
+    mmproj: Path | None = None,
+    no_mmproj_offload: bool = False,
     available_bytes: int | None,
 ) -> str | None:
     """Raise LaunchConfigError if the host clearly can't hold the model.
@@ -1187,7 +1273,13 @@ def check_host_ram(
     Returns a warning string when it fits but leaves little headroom, else None.
     Skips silently (returns None) when either number is unknown.
     """
-    required = estimate_host_ram_bytes(plan.profile, model=model, draft=draft)
+    required = estimate_host_ram_bytes(
+        plan.profile,
+        model=model,
+        draft=draft,
+        mmproj=mmproj,
+        no_mmproj_offload=no_mmproj_offload,
+    )
     if required is None or available_bytes is None:
         return None
     req_gib = required / GIB
@@ -1215,6 +1307,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--bin-dir", type=Path, default=Path("./build/bin"), help="Directory containing llama-server binary")
     p.add_argument("-m", "--model", type=Path, required=True, help="Path to target GGUF model")
     p.add_argument("-md", "--draft", type=Path, default=None, help="Optional draft/MTP GGUF model")
+    p.add_argument("--mmproj", type=Path, default=None, help="Optional multimodal vision projector GGUF (e.g. mmproj-Q8_0.gguf, 1.83 GiB)")
+    p.add_argument("--no-mmproj-offload", action="store_true", help="Keep the vision projector on CPU so the full MoE expert cache stays on GPU")
     p.add_argument("--backend", choices=BACKENDS, default="cuda", help="Execution backend (cuda|vulkan)")
     p.add_argument("--os", dest="os_override", choices=("auto", *OS_CHOICES), default="auto", help="Target OS profile")
     p.add_argument("--model-family", choices=("auto", *MODEL_FAMILIES), default="auto", help="MoE model family")
@@ -1223,6 +1317,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--gpu-index", type=int, default=None, help="GPU device index for nvidia-smi / CUDA_VISIBLE_DEVICES (preserves ambient CUDA_VISIBLE_DEVICES when omitted)")
     p.add_argument("-np", "--n-parallel", type=int, default=None, help="Concurrent slots (1..8; defaults to 8 on 96GB)")
     p.add_argument("-c", "--ctx", type=int, default=None, help="Context size override")
+    p.add_argument("-ub", "--ubatch", type=int, default=None, help="Physical micro-batch size override (-ub)")
     p.add_argument(
         "-t", "--threads", type=int, default=None,
         help="CPU threads for -t/-tb (default: physical cores available to this process)",
@@ -1289,6 +1384,8 @@ def main(argv: list[str] | None = None) -> int:
             bin_dir=args.bin_dir,
             model=args.model,
             draft=args.draft,
+            mmproj=args.mmproj,
+            no_mmproj_offload=args.no_mmproj_offload,
             backend=args.backend,
             os_override=args.os_override,
             model_family=args.model_family,
@@ -1297,6 +1394,7 @@ def main(argv: list[str] | None = None) -> int:
             gpu_index=0 if eff_gpu_idx is None else eff_gpu_idx,
             n_parallel=args.n_parallel,
             ctx=args.ctx,
+            ubatch=args.ubatch,
             threads=args.threads,
             spec_depth=args.spec_depth,
             cache_mib=args.cache_mib,
@@ -1339,6 +1437,8 @@ def main(argv: list[str] | None = None) -> int:
                 plan,
                 model=args.model,
                 draft=args.draft,
+                mmproj=args.mmproj,
+                no_mmproj_offload=args.no_mmproj_offload,
                 available_bytes=read_mem_available_bytes(),
             )
         except LaunchConfigError as exc:
@@ -1352,6 +1452,15 @@ def main(argv: list[str] | None = None) -> int:
             "Without --draft the freed VRAM can go to --cache-mib, which was faster on a 12 GB card.",
             file=sys.stderr,
         )
+
+    for warn_msg in collect_launch_warnings(
+        plan,
+        model=args.model,
+        cache_mib=args.cache_mib,
+        mmproj=args.mmproj,
+        no_mmproj_offload=args.no_mmproj_offload,
+    ):
+        print(warn_msg, file=sys.stderr)
 
     merged_env = os.environ.copy()
     for bad in REJECTED_ENV_VARS:

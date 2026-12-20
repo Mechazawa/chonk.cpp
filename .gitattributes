@@ -3,3 +3,13 @@ docs/receipts/rtx3090_v2_*.json -text whitespace=cr-at-eol
 release_bundle/chonk-v1.1.patch text eol=lf
 patches/*.patch text eol=lf
 *.sh text eol=lf
+
+# Notebook, figure and trace generators, and release verification.
+release_bundle/*.ipynb linguist-documentation
+scripts/generate_v2_cards.py linguist-documentation
+scripts/render_realtime_trace_video.py linguist-documentation
+scripts/verify_windows_bundle_dlls.py linguist-documentation
+scripts/verify_linux_bundle_isa.py linguist-documentation
+
+# Exclude the separate integration suite from language statistics.
+tests/** linguist-detectable=false
