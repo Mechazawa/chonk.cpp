@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.18)
+project(chonk_standalone LANGUAGES CXX)
+
+add_executable(chonk_selftest chonk_selftest.cpp)
+target_compile_features(chonk_selftest PRIVATE cxx_std_17)
+if(MSVC)
+    target_compile_options(chonk_selftest PRIVATE /W4 /WX)
+else()
+    target_compile_options(chonk_selftest PRIVATE -Wall -Wextra -Werror)
+endif()
+
+enable_testing()
+add_test(NAME chonk_selftest COMMAND chonk_selftest)
+
+option(CHONK_COMPILE_CUDA "Compile CUDA kernels without running them" OFF)
+if(CHONK_COMPILE_CUDA)
+    enable_language(CUDA)
+    add_library(chonk_cuda_verify OBJECT chonk_cuda_verify.cu)
+    target_compile_features(chonk_cuda_verify PRIVATE cuda_std_17)
+    if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+        target_compile_options(chonk_cuda_verify PRIVATE --ptxas-options=-v)
+    endif()
+endif()

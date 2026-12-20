@@ -114,6 +114,9 @@ On a single 24 GB RTX 3090 running `NemoChonk-Nano-95B` (`Q8_0-MXFP4`, 128 outpu
 
 ## Implementation
 
+[Standalone C++ and CUDA sources](csrc/) cover expert caching, graph selection, GDP3 snapshots and greedy decoding.
+Build [the host tests](csrc/chonk_selftest.cpp) with a C++17 compiler. They run without model weights or a GPU.
+
 `chonk.cpp` builds on pinned upstream `llama.cpp` (`80ca635e13fe0baadbb82861e5937b0400ce7ba2`) with three modular patches:
 
 1. **Core MoE Cache & Overlap** (`release_bundle/chonk-v1.1.patch`): router-ahead PCIe expert prefetch overlapped with mixer/shared FFN computation, selective/borrowed prefill streaming, and compact `24 MiB` GDP3 recurrent-state rollback for MTP-2.
