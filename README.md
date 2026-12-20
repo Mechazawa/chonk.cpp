@@ -180,7 +180,7 @@ Recorded from [docs/traces/demo_capture_trace.json](docs/traces/demo_capture_tra
 
 - **GPU numbers & troubleshooting:** Share your hardware, quant, and tok/s results or follow `v2` progress in [GitHub Discussions](https://github.com/V3sr/chonk.cpp/discussions).
 - **Release notifications:** Watch releases on this repo (Watch -> Custom -> Releases) to get notified as soon as `v2` and new Day-0 MoE support ship.
-- **Commercial & custom inference:** Running large MoEs on-prem, building AI workstations, or need Day-0 consumer-GPU bring-up and custom kernel work? Reach out at [andy@v3sr.ca](mailto:andy@v3sr.ca).
+- **Commercial & custom inference:** Running large MoEs on-prem, building AI workstations, or need Day-0 consumer-GPU bring-up and custom kernel work? Reach out at <andy@v3sr.ca>.
 
 ## License
 
