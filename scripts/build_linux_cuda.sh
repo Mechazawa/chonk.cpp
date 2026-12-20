@@ -9,8 +9,8 @@ set -euo pipefail
 #
 # Usage:
 #   ./scripts/build_linux_cuda.sh [--src DIR] [--build-dir DIR] [--cuda-archs ARCHS]
-#                                 [--v2] [--no-fetch] [--vulkan] [--bundle-cuda-libs]
-#                                 [-j N] [--dry-run]
+#                                 [--v2] [--no-fetch] [--vulkan] [--portable]
+#                                 [--bundle-cuda-libs] [-j N] [--dry-run]
 #
 # --cuda-archs defaults to the compute capability reported by nvidia-smi (e.g. 86 on
 # an RTX 3090). Pass --cuda-archs all for the release set (Turing through Blackwell).
@@ -32,6 +32,7 @@ CUDA_ARCHS="${CMAKE_CUDA_ARCHITECTURES:-auto}"
 BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 USE_VULKAN=0
+PORTABLE=0
 APPLY_V2=0
 FETCH=1
 DRY_RUN=0
@@ -49,6 +50,8 @@ Options:
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
+  --portable           Build a portable x86-64 AVX2/FMA CPU backend (-DGGML_NATIVE=OFF,
+                       no host-only GFNI/AVX-512/AVX-VNNI/AMX instructions)
   --bundle-cuda-libs   Copy the CUDA runtime libs (cudart, cuBLAS, NCCL) next to the
                        binaries, so the bin dir runs on a host with only the driver
   --cmake-arg ARG      Append one CMake configure argument (repeatable)
@@ -77,6 +80,7 @@ while [[ $# -gt 0 ]]; do
     --v1.2|--v2) APPLY_V2=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
+    --portable) PORTABLE=1; shift ;;
     --bundle-cuda-libs) BUNDLE_CUDA_LIBS=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -199,6 +203,26 @@ CMAKE_ARGS=(
   "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON"
   '-DCMAKE_INSTALL_RPATH=$ORIGIN'
 )
+
+if [[ "${PORTABLE}" -eq 1 ]]; then
+  CMAKE_ARGS+=(
+    "-DGGML_NATIVE=OFF"
+    "-DGGML_SSE42=ON"
+    "-DGGML_AVX=ON"
+    "-DGGML_AVX2=ON"
+    "-DGGML_FMA=ON"
+    "-DGGML_F16C=ON"
+    "-DGGML_BMI2=ON"
+    "-DGGML_AVX_VNNI=OFF"
+    "-DGGML_AVX512=OFF"
+    "-DGGML_AVX512_VBMI=OFF"
+    "-DGGML_AVX512_VNNI=OFF"
+    "-DGGML_AVX512_BF16=OFF"
+    "-DGGML_AMX_TILE=OFF"
+    "-DGGML_AMX_INT8=OFF"
+    "-DGGML_AMX_BF16=OFF"
+  )
+fi
 
 if [[ "${USE_VULKAN}" -eq 1 ]]; then
   CMAKE_ARGS+=("-DGGML_VULKAN=ON" "-DGGML_CUDA=OFF")
