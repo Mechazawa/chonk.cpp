@@ -9,8 +9,8 @@ set -euo pipefail
 #
 # Usage:
 #   ./scripts/build_linux_cuda.sh [--src DIR] [--build-dir DIR] [--cuda-archs ARCHS]
-#                                 [--v2] [--no-fetch] [--vulkan] [--bundle-cuda-libs]
-#                                 [-j N] [--dry-run]
+#                                 [--v2] [--no-fetch] [--vulkan] [--portable]
+#                                 [--bundle-cuda-libs] [-j N] [--dry-run]
 #
 # --cuda-archs defaults to the compute capability reported by nvidia-smi (e.g. 86 on
 # an RTX 3090). Pass --cuda-archs all for the release set (Turing through Blackwell).
@@ -33,6 +33,7 @@ CUDA_ARCHS="${CMAKE_CUDA_ARCHITECTURES:-auto}"
 BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 USE_VULKAN=0
+PORTABLE=0
 APPLY_V2=0
 APPLY_LOW_RAM=0
 FETCH=1
@@ -53,8 +54,11 @@ Options:
                        than the model: used by chonk_launch.py --pin-experts and --disk-stream
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
+  --portable           Build a portable x86-64 AVX2/FMA CPU backend (-DGGML_NATIVE=OFF,
+                       no host-only GFNI/AVX-512/AVX-VNNI/AMX instructions)
   --bundle-cuda-libs   Copy the CUDA runtime libs (cudart, cuBLAS, NCCL) next to the
                        binaries, so the bin dir runs on a host with only the driver
+  --cmake-arg ARG      Append one CMake configure argument (repeatable)
   -j, --jobs N         Parallel build jobs (default: nproc)
   --dry-run            Print the steps without running them
   -h, --help           Show help
@@ -62,11 +66,16 @@ Options:
 Environment:
   LLAMA_CPP_BASE_SHA   Base commit to fetch (default: the pinned release base)
   LLAMA_CPP_REPO       llama.cpp git URL
+  CUDA_FA_QUANTS       CUDA attention quantization pairs (default: all)
 EOF
 }
 
+EXTRA_CMAKE_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --cmake-arg)
+      EXTRA_CMAKE_ARGS+=("${2:?--cmake-arg requires a value}")
+      shift 2 ;;
     --src) SRC_DIR="$2"; shift 2 ;;
     --build-dir) BUILD_DIR="$2"; shift 2 ;;
     --cuda-archs) CUDA_ARCHS="$2"; shift 2 ;;
@@ -76,6 +85,7 @@ while [[ $# -gt 0 ]]; do
     --low-ram) APPLY_V2=1; APPLY_LOW_RAM=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
+    --portable) PORTABLE=1; shift ;;
     --bundle-cuda-libs) BUNDLE_CUDA_LIBS=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -204,6 +214,26 @@ CMAKE_ARGS=(
   '-DCMAKE_INSTALL_RPATH=$ORIGIN'
 )
 
+if [[ "${PORTABLE}" -eq 1 ]]; then
+  CMAKE_ARGS+=(
+    "-DGGML_NATIVE=OFF"
+    "-DGGML_SSE42=ON"
+    "-DGGML_AVX=ON"
+    "-DGGML_AVX2=ON"
+    "-DGGML_FMA=ON"
+    "-DGGML_F16C=ON"
+    "-DGGML_BMI2=ON"
+    "-DGGML_AVX_VNNI=OFF"
+    "-DGGML_AVX512=OFF"
+    "-DGGML_AVX512_VBMI=OFF"
+    "-DGGML_AVX512_VNNI=OFF"
+    "-DGGML_AVX512_BF16=OFF"
+    "-DGGML_AMX_TILE=OFF"
+    "-DGGML_AMX_INT8=OFF"
+    "-DGGML_AMX_BF16=OFF"
+  )
+fi
+
 if [[ "${USE_VULKAN}" -eq 1 ]]; then
   CMAKE_ARGS+=("-DGGML_VULKAN=ON" "-DGGML_CUDA=OFF")
 else
@@ -212,7 +242,7 @@ else
     "-DGGML_CUDA=ON"
     "-DGGML_VULKAN=OFF"
     "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
-    "-DGGML_CUDA_FA_QUANTS=all"
+    "-DGGML_CUDA_FA_QUANTS=${CUDA_FA_QUANTS:-all}"
   )
   # Without an NVIDIA driver (containers, CI) only the toolkit's libcuda.so stub exists,
   # so linking executables against libggml-cuda.so fails on its libcuda.so.1 symbols.
@@ -248,7 +278,7 @@ if [[ "${FETCH}" -eq 1 ]]; then
   prepare_source
 fi
 
-run cmake "${CMAKE_ARGS[@]}"
+run cmake "${CMAKE_ARGS[@]}" "${EXTRA_CMAKE_ARGS[@]}"
 run cmake --build "${BUILD_DIR}" --target llama-server llama-cli llama-perplexity -j "${JOBS}"
 
 # Copy the toolkit libraries libggml-cuda.so links against into the bin dir. The

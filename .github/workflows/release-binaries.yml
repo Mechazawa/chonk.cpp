@@ -9,7 +9,7 @@ on:
         type: boolean
         default: true
       release_tag:
-        description: "Tag name for workflow_dispatch release upload (defaults to v1.2.0)"
+        description: "Release tag for workflow_dispatch (required, e.g. v1.2.1)"
         required: false
         type: string
         default: ""
@@ -79,7 +79,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF_NAME}"
           else
-            VERSION="v1.2.0"
+            echo "ERROR: release_tag is required for workflow_dispatch" >&2; exit 1
           fi
           if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9._-]+)?$ ]]; then
             echo "Invalid release_tag: ${VERSION}" >&2
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ninja-build ccache patchelf
+          sudo apt-get install -y --no-install-recommends ninja-build ccache patchelf binutils
 
       - name: Install CUDA 12.8 Toolkit (Linux)
         if: matrix.target == 'linux-x64-cuda'
@@ -307,35 +307,21 @@ jobs:
       - name: Configure and build (Linux)
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          CUDA_FA_QUANTS: ${{ needs.resolve-config.outputs.cuda_fa_quants }}
         run: |
           set -euo pipefail
-          CMAKE_FLAGS=(
-            -S llama_src
-            -B build
-            -G Ninja
-            -DCMAKE_BUILD_TYPE=Release
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
-            -DCMAKE_INSTALL_RPATH='$ORIGIN'
-            -DLLAMA_CURL=OFF
-            -DLLAMA_BUILD_TESTS=OFF
-          )
+          export CCACHE_DIR="$HOME/.ccache"
+          args=(--no-fetch --src llama_src --build-dir build --portable
+                --cmake-arg -DLLAMA_BUILD_TESTS=OFF
+                --cmake-arg -DCMAKE_C_COMPILER_LAUNCHER=ccache
+                --cmake-arg -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
           if [[ "${{ matrix.backend }}" == "cuda" ]]; then
-            CMAKE_FLAGS+=(
-              -DGGML_CUDA=ON
-              -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS}"
-              -DGGML_CUDA_FA_QUANTS="${{ needs.resolve-config.outputs.cuda_fa_quants }}"
-              -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
-            )
+            args+=(--cuda-archs "$CUDA_ARCHS" --cmake-arg -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache)
           else
-            CMAKE_FLAGS+=(
-              -DGGML_CUDA=OFF
-              -DGGML_VULKAN=ON
-            )
+            args+=(--vulkan)
           fi
-          cmake "${CMAKE_FLAGS[@]}"
-          cmake --build build --target llama-server llama-cli llama-perplexity -j "$(nproc)"
+          ./scripts/build_linux_cuda.sh "${args[@]}"
           ccache --show-stats || true
 
       - name: Configure and build (Windows)
@@ -346,14 +332,36 @@ jobs:
           if "${{ matrix.backend }}"=="cuda" (
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
               -DLLAMA_CURL=OFF ^
+              -DLLAMA_OPENSSL=OFF ^
               -DLLAMA_BUILD_TESTS=OFF ^
+              -DGGML_NATIVE=OFF ^
+              -DGGML_SSE42=ON ^
+              -DGGML_AVX=ON ^
+              -DGGML_AVX2=ON ^
+              -DGGML_BMI2=ON ^
+              -DGGML_AVX_VNNI=OFF ^
+              -DGGML_AVX512=OFF ^
+              -DGGML_AVX512_VBMI=OFF ^
+              -DGGML_AVX512_VNNI=OFF ^
+              -DGGML_AVX512_BF16=OFF ^
               -DGGML_CUDA=ON ^
               "-DCMAKE_CUDA_ARCHITECTURES=%CUDA_ARCHS%" ^
               "-DGGML_CUDA_FA_QUANTS=${{ needs.resolve-config.outputs.cuda_fa_quants }}" || exit /b 1
           ) else (
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
               -DLLAMA_CURL=OFF ^
+              -DLLAMA_OPENSSL=OFF ^
               -DLLAMA_BUILD_TESTS=OFF ^
+              -DGGML_NATIVE=OFF ^
+              -DGGML_SSE42=ON ^
+              -DGGML_AVX=ON ^
+              -DGGML_AVX2=ON ^
+              -DGGML_BMI2=ON ^
+              -DGGML_AVX_VNNI=OFF ^
+              -DGGML_AVX512=OFF ^
+              -DGGML_AVX512_VBMI=OFF ^
+              -DGGML_AVX512_VNNI=OFF ^
+              -DGGML_AVX512_BF16=OFF ^
               -DGGML_CUDA=OFF ^
               -DGGML_VULKAN=ON || exit /b 1
           )
@@ -410,11 +418,14 @@ jobs:
             chmod +x "${STAGE}/scripts/run_chonk_vulkan.sh"
           fi
 
+          python3 scripts/verify_linux_bundle_isa.py "${STAGE}"
+
           cat > "${STAGE}/BUNDLE_INFO.txt" <<EOF
           chonk.cpp prebuilt release
           version=${VERSION}
           target=${{ matrix.target }}
           backend=${{ matrix.backend }}
+          cpu_isa=x86-64-avx2-fma
           llama_cpp_base=${LLAMA_CPP_BASE_SHA}
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
           apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
@@ -478,11 +489,15 @@ jobs:
           }
 
           Copy-Item "chonk_launch.py" (Join-Path $stage "chonk_launch.py") -Force
+          python scripts/verify_windows_bundle_dlls.py "$stage" --backend "${{ matrix.backend }}"
+          if ($LASTEXITCODE -ne 0) { throw "Windows bundle dependency check failed" }
+
           @"
           chonk.cpp prebuilt release
           version=$version
           target=${{ matrix.target }}
           backend=${{ matrix.backend }}
+          cpu_isa=x86-64-avx2-fma
           llama_cpp_base=$env:LLAMA_CPP_BASE_SHA
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
           apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}

@@ -206,8 +206,9 @@ def test_relocatable_rpath_matches_release_workflow(tmp_path: Path, extra: list[
     assert "-DCMAKE_INSTALL_RPATH=$ORIGIN" in configure.split()
 
     workflow = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
-    assert "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON" in workflow
-    assert "-DCMAKE_INSTALL_RPATH='$ORIGIN'" in workflow
+    assert './scripts/build_linux_cuda.sh "${args[@]}"' in workflow
+    assert "-DCMAKE_BUILD_WITH_INSTALL_RPATH=" not in workflow
+    assert "-DCMAKE_INSTALL_RPATH=" not in workflow
 
 
 def test_vulkan_has_no_cuda_flags(tmp_path: Path) -> None:
@@ -277,3 +278,33 @@ def test_help_exits_0(tmp_path: Path) -> None:
     result = _run(tmp_path, "--help")
     assert result.returncode == 0
     assert "--cuda-archs" in result.stdout
+    assert "--portable" in result.stdout
+
+
+def test_portable_flag_disables_native_and_locks_avx2_baseline(tmp_path: Path) -> None:
+    native_cfg = _configure_line(_ok(_run(tmp_path, gpu_caps=["8.6"])))
+    assert "-DGGML_NATIVE=OFF" not in native_cfg
+
+    portable_cfg = _configure_line(_ok(_run(tmp_path, "--portable", gpu_caps=["8.6"]))).split()
+    for flag in (
+        "-DGGML_NATIVE=OFF",
+        "-DGGML_SSE42=ON",
+        "-DGGML_AVX=ON",
+        "-DGGML_AVX2=ON",
+        "-DGGML_FMA=ON",
+        "-DGGML_F16C=ON",
+        "-DGGML_BMI2=ON",
+        "-DGGML_AVX_VNNI=OFF",
+        "-DGGML_AVX512=OFF",
+        "-DGGML_AVX512_VBMI=OFF",
+        "-DGGML_AVX512_VNNI=OFF",
+        "-DGGML_AVX512_BF16=OFF",
+        "-DGGML_AMX_TILE=OFF",
+        "-DGGML_AMX_INT8=OFF",
+        "-DGGML_AMX_BF16=OFF",
+    ):
+        assert flag in portable_cfg, f"missing {flag} in --portable configure args"
+
+    workflow = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
+    assert "--portable" in workflow
+    assert "scripts/verify_linux_bundle_isa.py" in workflow

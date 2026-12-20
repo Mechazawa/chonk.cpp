@@ -161,11 +161,18 @@ def test_release_workflow_reliability_and_script_syntax() -> None:
         "Windows cmd must double-quote -DCMAKE_CUDA_ARCHITECTURES=%CUDA_ARCHS% so ';' is not split"
     )
 
-    # 3. Fail-closed runtime library bundling and symlink hygiene
+    # 3. Fail-closed runtime library bundling, portable CPU ISA baseline, and symlink hygiene
     assert "cp -a" in step_runs
     assert "-xtype l" in step_runs
     assert "Missing required CUDA runtime DLL" in step_runs
     assert "Missing required CUDA runtime library" in step_runs
+    assert "--portable" in step_runs
+    assert "scripts/verify_linux_bundle_isa.py" in step_runs
+    assert "cpu_isa=x86-64-avx2-fma" in step_runs
+    win_build = next(s["run"] for s in build_steps if s.get("name") == "Configure and build (Windows)")
+    assert win_build.count("-DGGML_NATIVE=OFF") == 2, "Both Windows CUDA and Vulkan release builds must set -DGGML_NATIVE=OFF"
+    assert win_build.count("-DGGML_AVX2=ON") == 2
+    assert win_build.count("-DGGML_AVX512=OFF") == 2
 
     # 4. Syntax-check every inline bash and pwsh step across all jobs in the workflow
     bash_exe = _find_git_bash()
