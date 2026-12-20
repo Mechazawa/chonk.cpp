@@ -76,7 +76,7 @@ The default launch reads the whole model into RAM. A host with less RAM has two 
 
 ```bash
 ./scripts/run_chonk.sh --pin-experts --cache-mib 7000 --model ... 
-./scripts/run_chonk.sh --disk-stream --cache-mib 2800 --model ... --draft ...
+./scripts/run_chonk.sh --disk-stream --cache-mib 4000 --model ...
 ```
 
 Both modes map the model file (`-lm mmap`) and skip the RAM check.
@@ -96,6 +96,8 @@ The server reads experts from disk in two ways:
 
 The in-graph lookup and the router-ahead prefetch are off in this mode, because they need all experts in pinned RAM.
 
+Run this mode without a draft model. Most of the decode time is the upload of missing experts to the GPU, at 6 to 7 GB/s on PCIe 3.0. Each draft token selects its own experts, and the server uploads the misses before it knows if the token is accepted. Without the draft, each pass uploads the experts of one token, and the VRAM of the draft goes to the MoE cache. The launcher prints a warning when `--disk-stream` and `--draft` come together.
+
 ### Measurements
 
 RTX 3060 12 GB, 31 GiB RAM, i9-10900KF, NVMe at 3.4 GB/s, 8K context.
@@ -105,14 +107,19 @@ RTX 3060 12 GB, 31 GiB RAM, i9-10900KF, NVMe at 3.4 GB/s, 8K context.
 | Qwen4-35B-A3B UD-Q4_K_M (32.8 GiB), `--pin-experts`, built-in MTP, 7.0 GiB MoE cache | Decode | 54 to 63 tok/s |
 | Same, 5.0 GiB MoE cache, separate MTP file | Decode | 49 to 59 tok/s |
 | Same model, `--disk-stream`, 3.0 GiB MoE cache | Decode | 29 to 36 tok/s |
-| NemoChonk-Nano-95B Q8_0-MXFP4 (49.7 GiB), `--disk-stream`, MTP-2, 2.8 GiB MoE cache | Decode, cold page cache | 8.7 to 9.6 tok/s |
-| Same | Decode, warm page cache | 11.5 to 13.9 tok/s |
-| Same, `-b 2048 -ub 2048`, 2.4 GiB MoE cache | 4,742-token prompt from a cold start | 41 s, then 9.1 tok/s decode |
-| Same, `-b 4096 -ub 4096`, 2.0 GiB MoE cache | 4,742-token prompt from a cold start | 31 s, then 7.8 tok/s decode |
+| NemoChonk-Nano-95B Q8_0-MXFP4 (49.7 GiB), `--disk-stream`, no draft, 4.6 GiB MoE cache, 32K context, `-ub 512` | Decode, 400 tokens | 12.5 to 13.6 tok/s |
+| Same, 4.0 to 4.6 GiB MoE cache | 45 LiveCodeBench v6 problems, 442,000 tokens | 13.3 tok/s median |
+| Same model, MTP-2, 2.0 GiB MoE cache, 32K context, `-ub 2048` | Decode, 400 tokens, same prompts | 7.1 to 8.0 tok/s |
+| Same model, MTP-2, 2.8 GiB MoE cache, 8K context | Decode, 64 tokens, cold page cache | 8.7 to 9.6 tok/s |
+| Same | Decode, 64 tokens, warm page cache | 11.5 to 13.9 tok/s |
+| Same model, MTP-2, `-b 2048 -ub 2048`, 2.4 GiB MoE cache | 4,742-token prompt from a cold start | 41 s, then 9.1 tok/s decode |
+| Same model, MTP-2, `-b 4096 -ub 4096`, 2.0 GiB MoE cache | 4,742-token prompt from a cold start | 31 s, then 7.8 tok/s decode |
 | NemoChonk without the patch (`-lm auto`, MoE cache fit of 1,313 MiB, direct I/O) | Decode | 3.9 to 5.2 tok/s |
 
 Notes:
 
+- In disk-stream mode the MoE cache hit rate sets the speed. On the 95B model without a draft it was 62% at 3.4 GiB and 67% at 4.6 GiB. With MTP-2 and 2.0 GiB it was 43%.
+- Leave VRAM for the desktop. A 4.6 GiB cache left under 400 MiB free on the 12 GB card, and a browser could not draw its windows.
 - `--moe-cache-fit` can report "no room" on a 12 GB card when the desktop holds VRAM. Pass `--cache-mib`.
 - In disk-stream mode, decode speed follows the disk when the page cache is cold. The same host gave 5.9 tok/s cold with the disk at 870 MB/s.
 - Store the model without filesystem compression. On btrfs, use a directory with `chattr +C`.
