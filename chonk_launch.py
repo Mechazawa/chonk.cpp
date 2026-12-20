@@ -986,6 +986,10 @@ def create_launch_plan(
 ) -> LaunchPlan:
     os_name = detect_os(os_override)
     eff_backend = backend.strip().lower()
+    if disk_stream and pin_experts:
+        raise LaunchConfigError("--disk-stream and --pin-experts are two modes; pass one of them")
+    if (disk_stream or pin_experts) and eff_backend != "cuda":
+        raise LaunchConfigError("--disk-stream and --pin-experts need the CUDA MoE cache; use --backend cuda")
     gpu = detect_gpu(
         backend=eff_backend,
         vram_gib=vram_gib,
@@ -1250,6 +1254,12 @@ def collect_launch_warnings(
             "(V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF)."
         )
 
+    if plan.env.get("LLAMA_MOE_CACHE_WILLNEED") == "1" and "--spec-type" in plan.cmd:
+        warnings.append(
+            "warning: --disk-stream with a draft model uploads the experts of draft tokens that are then rejected. "
+            "Without --draft the freed VRAM can go to --cache-mib, which was faster on a 12 GB card."
+        )
+
     if mmproj is not None and not no_mmproj_offload and plan.profile.tier in ("12GB", "16GB", "24GB"):
         warnings.append(
             f"warning: --mmproj on a {plan.profile.tier} GPU uses ~1.83 GiB (Q8_0) or ~3.38 GiB (BF16) of VRAM, "
@@ -1446,13 +1456,6 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if warning:
             print(warning, file=sys.stderr)
-    if args.disk_stream and args.draft is not None:
-        print(
-            "warning: --disk-stream with a draft model uploads the experts of draft tokens that are then rejected. "
-            "Without --draft the freed VRAM can go to --cache-mib, which was faster on a 12 GB card.",
-            file=sys.stderr,
-        )
-
     for warn_msg in collect_launch_warnings(
         plan,
         model=args.model,

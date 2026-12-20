@@ -67,7 +67,7 @@ The MoE experts (46,512 MiB for Q8_0-MXFP4) are pinned in system RAM, so 64 GB o
 
 ## Less RAM than the model
 
-The default launch reads the whole model into RAM. A host with less RAM has two other modes. Both need a build with `./scripts/build_linux_cuda.sh --low-ram`.
+The default launch reads the whole model into RAM. A host with less RAM has two other modes. Both need the CUDA backend and a build with `./scripts/build_linux_cuda.sh --low-ram`. Pass one of the two flags: the launcher rejects both together.
 
 | Launcher flag | Use it when | What runs |
 | --- | --- | --- |
