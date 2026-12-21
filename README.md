@@ -2,7 +2,7 @@
 
 # chonk.cpp v2.0
 
-[Install](#install) | [Vision](#vision) | [Hardware & GPU Tiers](#choose-a-gpu) | [Multi-User](#multi-user-scaling) | [Single-Request](#nemochonk-single-request-decode) | [v1.1 -> v2.0](#from-v11-to-v20) | [Model Downloads](#model-downloads-hugging-face) | [Quality & Fidelity](#file-choice-and-fidelity) | [Qwen4](#qwen4-35b-a3b-on-a-24-gb-rtx-3090) | [FAQ](#faq-and-troubleshooting) | [Implementation](#implementation) | [Reproduce](#reproduce-the-runs)
+[Install](#install) | [Vision](#vision) | [Hardware & GPU Tiers](#choose-a-gpu) | [Race](#live-8-agent-race--workflows) | [Multi-User](#multi-user-scaling) | [Single-Request](#nemochonk-single-request-decode) | [v1.1 -> v2.0](#from-v11-to-v20) | [Model Downloads](#model-downloads-hugging-face) | [Quality & Fidelity](#file-choice-and-fidelity) | [Qwen4](#qwen4-35b-a3b-on-a-24-gb-rtx-3090) | [FAQ](#faq-and-troubleshooting) | [Implementation](#implementation) | [Reproduce](#reproduce-the-runs)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/visuals_v2/chonk_v2_hero_dark.svg">
@@ -10,6 +10,26 @@
 </picture>
 
 chonk.cpp runs sparse MoE models that don't fit in VRAM. It keeps hot experts on the GPU and fetches the rest from host RAM over PCIe.
+
+**RTX 5090, single request.** 218.53 tok/s on the first pass, 623.40 on the immediate repeat and 501.28 on diverse 4K text.
+
+## Live 8-Agent Race & Workflows
+
+![Eight Python tasks running serially and in parallel](docs/visuals_v2/chonk_v2_viral_race_readme.gif)
+
+Real RTX 3090 SSE trace (Slot #55, Q6_K-MXFP4). Serial `-np 1` took 29.5s. chonk.cpp v2.0 `-np 8` took 16.4s (1.80x faster). Both passed 8/8 unit tests.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/visuals_v2/chonk_v2_workflows_and_economics_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/visuals_v2/chonk_v2_workflows_and_economics_light.png">
+  <img src="docs/visuals_v2/chonk_v2_workflows_and_economics_light.png" width="1200" alt="Parallel coding, candidate selection and code review on one GPU">
+</picture>
+
+- [chonk_swarm_demo.py](examples/chonk_swarm_demo.py) generates and tests eight Python modules.
+- [chonk_best_of_n.py](examples/chonk_best_of_n.py) tries several solutions and can run tests to pick one.
+- [chonk_pr_audit_swarm.py](examples/chonk_pr_audit_swarm.py) reviews files or a Git diff in parallel.
+
+Each script accepts `--mock-server` for a CPU dry run. Use a disposable environment for generated code.
 
 ## Multi-user scaling
 
@@ -61,9 +81,11 @@ The [examples/chonk_swarm_demo.py](https://github.com/V3sr/chonk.cpp/blob/v2.0.0
 
 | Engine | Workload | RTX 5090 | RTX 4090 | RTX 3090 |
 | - | - | - | - | - |
-| chonk.cpp | Diverse 4K | 409.8 | 165.9 | 161.7 |
-| chonk.cpp | Code Edit 2 | 678.6 | 245.8 | 244.1 |
-| chonk.cpp | Immediate repeat | 541.7 | 244.6 | 243.6 |
+| chonk.cpp | First pass | 218.5 | 112.9 | 102.6 |
+| chonk.cpp | Diverse 4K | 501.3 | 184.4 | 172.6 |
+| chonk.cpp | Code Edit 1 | 380.7 | 142.2 | 127.7 |
+| chonk.cpp | Code Edit 2 | 734.7 | 249.8 | 239.2 |
+| chonk.cpp | Immediate repeat | 623.4 | 236.9 | 216.7 |
 | chonk.cpp | Concurrent C32 (aggregate) | 733.5 | 443.8 | 431.8 |
 | chonk.cpp | PP32K | 3,852 | 2,565 | 2,081 |
 | Strata | Ultra DMTP-5 | 326.5 | 139.5 | 119.7 |
@@ -79,16 +101,16 @@ Strata Compact measured 0.0669 mean KL against BF16 in [0.2.35](https://github.c
 
 ## From v1.1 to v2.0
 
-Repeats got faster on all three cards. First passes got slower on the 4090 and 3090.
+The 5090 ran at 2.30x its v1.1 speed on first pass, 3.64x on immediate repeat and 4.11x on diverse 4K. The 3090 gained 5.3% on first pass and 59.5% on diverse 4K. The 4090 gained 64% on diverse 4K but slipped from 113.07 to 112.92 tok/s on first pass (-0.1%).
 
 | RTX | Version | First pass | Immediate repeat | Diverse 4K | C8 | C32 |
 | - | - | - | - | - | - | - |
 | 5090 | [v1.1](docs/receipts/vast_rtx5090_32gb_v1_1_receipt.json) | 94.9 | 171.4 | 122.0 | 143.3 | n/a |
-| 5090 | v2.0 | 183.0 | 541.7 | 409.8 | 467.1 | 733.5 |
+| 5090 | v2.0 | 218.5 | 623.4 | 501.3 | 467.1 | 733.5 |
 | 4090 | [v1.1](docs/receipts/vast_rtx4090_24gb_v1_1_receipt.json) | 113.1 | 134.3 | 112.2 | 167.6 | n/a |
-| 4090 | v2.0 | 83.5 | 244.6 | 165.9 | 186.9 | 443.8 |
+| 4090 | v2.0 | 112.9 | 236.9 | 184.4 | 186.9 | 443.8 |
 | 3090 | [v1.1](docs/receipts/vast_rtx3090_24gb_v1_1_receipt.json) | 97.5 | 119.3 | 108.2 | 130.6 | n/a |
-| 3090 | v2.0 | 74.1 | 243.6 | 161.7 | 215.2 | 431.8 |
+| 3090 | v2.0 | 102.6 | 216.7 | 172.6 | 215.2 | 431.8 |
 
 *Linux, tok/s.* The first three rates measure decode. C8 and C32 include prefill across the batch. Both versions used 41 in / 256 out for code and 128 out per batch request. At C8, v1.1 used 45 input tokens and v2.0 used 30 input tokens. The hosts and settings changed, and v1.1 stopped at C8.
 
@@ -103,9 +125,9 @@ Budget space in host RAM for the weights. The Q8_0-MXFP4 target and MTP draft we
 | - | - | - | - | - | - |
 | RTX 3060 12 GB | 251.73 | 8192 | 10019 | MTP | CUDA |
 | RTX A4000 16 GB | 2003.89 | 16384 | 12967 | MTP | CUDA |
-| RTX 3090 24 GB | 125.45 | 16384 | 21690 | MTP | CUDA |
-| RTX 4090 24 GB | 503.52 | 16384 | 21696 | MTP | CUDA |
-| RTX 5090 32 GB | 251.41 | 16384 | 30174 | MTP | CUDA |
+| RTX 3090 24 GB | 125.66 | 16384 | 21672 | MTP | CUDA |
+| RTX 4090 24 GB | 503.51 | 16384 | 21626 | MTP | CUDA |
+| RTX 5090 32 GB | 123.47 | 16384 | 30100 | MTP | CUDA |
 
 *Short code, one request.* Host RAM shows installed capacity. The 16 GB RTX A4000 reported 15,352 MiB of VRAM.
 
@@ -173,15 +195,27 @@ Send an image and a question to the chat completions endpoint. On a Windows RTX 
 
 We sent the same Python prompt twice to a running server. Use **First pass** for a new request and **Immediate repeat** for the same code in the same session.
 
+Signed `2f2ac13` runs. For 3090/4090/5090 decode we kept `chonk_launch.py`'s `n_match=12` and turned startup warmup on. A4000/3060, C1 to C32, prefill and eight-chunk KLD come from the five-GPU run.
+
 | RTX | First pass | Immediate repeat | Diverse 4K | Repeated 4K | PP4K | PP32K |
 | - | - | - | - | - | - | - |
-| 5090 | 182.95 | 541.68 | 409.83 | 517.93 | 2,879 | 3,852 |
-| 4090 | 83.50 | 244.59 | 165.85 | 291.45 | 1,652 | 2,565 |
-| 3090 | 74.07 | 243.57 | 161.73 | 268.26 | 1,128 | 2,081 |
+| 5090 | 218.53 | 623.40 | 501.28 | 550.06 | 2,879 | 3,852 |
+| 4090 | 112.92 | 236.85 | 184.37 | 278.98 | 1,652 | 2,565 |
+| 3090 | 102.64 | 216.71 | 172.57 | 254.08 | 1,128 | 2,081 |
 | A4000 | 40.34 | 67.29 | 52.30 | 55.18 | 1,175 | 1,198 |
 | 3060 | 14.94 | 28.11 | 19.95 | 20.34 | 374 | 384 |
 
 *Decode, tok/s excluding prefill.* Linux, 41 in / 256 out for code, `temp=0`, `cache_prompt=false`, MTP and session n-gram speculation. Sampling (`temp > 0`) or Windows WDDM can change the rates. Each 4K column gives the median of three passes per text, 128 tokens out.
+
+The 4090 first pass fell from 113.07 tok/s in v1.1 to 112.92 (-0.15 tok/s, -0.1%). Immediate repeats improved on all three cards.
+
+**Code edits, decode tok/s.** Each edit matched all 512 tokens from its archived greedy control. Neither short output matched in full on any of the three cards (6/12 sequences matched overall).
+
+| RTX | Code Edit 1 | Code Edit 2 |
+| - | - | - |
+| 5090 | 380.65 | 734.69 |
+| 4090 | 142.19 | 249.75 |
+| 3090 | 127.72 | 239.21 |
 
 *PP counts prompt tokens/s with one output token.* PP32K used a 33,792-token context. We used the standard profile here. Two experimental 5090 prefill runs exceeded its 30,559 MiB cap.
 
@@ -223,7 +257,7 @@ We use `<= 0.050` mean KLD for text packs and companions, and image checks for p
 
 ## File choice and fidelity
 
-**W31 matched the greedy control on 11/20 sequences** (10/10 edits, 1/10 short cases). Only the 4090 matched Short 1. Every GPU diverged on Short 2.
+**In the original five-GPU run, W31 matched the greedy control on 11/20 sequences** (10/10 edits, 1/10 short cases). Only the 4090 matched Short 1. Every GPU diverged on Short 2.
 
 | RTX | Short 1 | Short 2 | Edit 1 | Edit 2 | Mean KLD (8 chunks) |
 | - | - | - | - | - | - |
@@ -271,9 +305,9 @@ Follow the Qwen4 card to start `llama-server` with these files.
 
 ## FAQ and Troubleshooting
 
-### Why does my Windows RTX 3090 chat run at about 75 tok/s instead of 244?
+### Why is my Windows RTX 3090 chat slower than the repeat benchmark?
 
-On Linux, the 3090 decoded the first pass at **74.1 tok/s**. It reached **243.6 tok/s** when we sent the same Python prompt again. Earlier output lets the draft predict longer spans. Code Edit 2 (244.1 tok/s) used a different request.
+On Linux, the 3090 decoded the first pass at **102.6 tok/s**. It reached **216.7 tok/s** when we sent the same Python prompt again. Earlier output lets the draft predict longer spans. Code Edit 2 (239.2 tok/s) used a different request.
 
 - Match the server and client at `--temp 0`. Sampling at `--temp 0.8` can reduce draft acceptance.
 - Check PCIe under load. Gen3 gives expert transfers half the bandwidth of Gen4 at the same lane count. Check the expert cache size at startup and leave VRAM for the Windows desktop (WDDM).

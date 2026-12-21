@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="arch-title arch-desc">
 <title id="arch-title">chonk.cpp v2.0 MoE architecture</title>
-<desc id="arch-desc">HOLD · 2f2ac13 · NemoChonk 95B (49.7 GiB) on one GPU with host RAM. At 32 slots the 5090 generated 733.5 tok/s including prefill. Each slot ran a numbered Python task with 30 input and 128 output tokens, 512 context and no draft. Only the 5090 ran a 64-token warmup per request. The Linux 5090 greedy repeat reached 541.7 decode tok/s with 41 in / 256 out and MTP + n-gram. W31 matched 11/20 (10/10 edits, 1/10 short). On the RTX 3090, Qwen4 averaged 195.7 decode tok/s on four fresh prompts. Q6_K-MXFP4 averaged 0.0018 KLD on 572 WikiText-2 chunks.</desc>
+<desc id="arch-desc">HOLD · 2f2ac13 · NemoChonk 95B (49.7 GiB) on one GPU with host RAM. At 32 slots the 5090 generated 733.5 tok/s including prefill. Each slot ran a numbered Python task with 30 input and 128 output tokens, 512 context and no draft. Only the 5090 ran a 64-token warmup per request. Linux RTX 5090 decode tok/s with MTP + n-gram and warmup: 218.5 first pass, 623.4 repeat (41 in / 256 out), 501.3 diverse 4K. The three-GPU rerun matched 6/12 W31 sequences, all edits. On the RTX 3090, Qwen4 averaged 195.7 decode tok/s on four fresh prompts. Q6_K-MXFP4 averaged 0.0018 KLD on 572 WikiText-2 chunks.</desc>
 <defs>
   <pattern id="arch-grid-dark" width="32" height="32" patternUnits="userSpaceOnUse">
     <path d="M32 0H0V32" fill="none" stroke="#16202C" stroke-width="1"/>
@@ -103,5 +103,5 @@
 <rect x="38" y="416" width="1124" height="44" rx="10" fill="#111822" stroke="#223042" stroke-width="1"/>
 <circle cx="60" cy="438" r="4" fill="#38E8B5"/>
 <text x="74" y="442" fill="#F2F6FC" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700">OUTPUT/WALL TOK/S</text>
-<text x="262" y="442" fill="#9EB0C5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.6">C32 x 128 · 5090 733.5 / 4090 443.8 / 3090 431.8   |   Decode tok/s · 5090 repeat 541.7 / 3090 Qwen4 195.7</text>
+<text x="262" y="442" fill="#9EB0C5" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.6">C32 x 128 · 5090 733.5 / 4090 443.8 / 3090 431.8   |   Decode tok/s · 5090 repeat 623.4 / 3090 Qwen4 195.7</text>
 </svg>

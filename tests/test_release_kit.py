@@ -370,6 +370,9 @@ def test_roadmap_doc_clean_and_readme_links_valid() -> None:
         "docs/visuals_v2/chonk_v2_terminal_demo_light.svg",
         "docs/visuals_v2/chonk_v2_arch_dark.svg",
         "docs/visuals_v2/chonk_v2_arch_light.svg",
+        "docs/visuals_v2/chonk_v2_viral_race_readme.gif",
+        "docs/visuals_v2/chonk_v2_workflows_and_economics_dark.png",
+        "docs/visuals_v2/chonk_v2_workflows_and_economics_light.png",
         "docs/charts_v2/card1_qwen4_exact_3090_dark.png",
         "docs/charts_v2/card2_multigpu_nemochonk_dark.png",
         "docs/charts_v2/card3_quality_and_vram_envelope_dark.png",
@@ -377,6 +380,11 @@ def test_roadmap_doc_clean_and_readme_links_valid() -> None:
     ):
         assert asset in readme, f"Missing expected v2.0 asset in README.md: {asset}"
         assert (ROOT / asset).is_file(), f"Missing v2.0 asset on disk: {asset}"
+    assert (ROOT / "docs/visuals_v2/social_preview_v2.png").is_file()
+    assert len(list((ROOT / "docs/visuals_v2").iterdir())) == 10
+    assert len(list((ROOT / "docs/charts_v2").iterdir())) == 16
+    for ex in ("examples/chonk_swarm_demo.py", "examples/chonk_best_of_n.py", "examples/chonk_pr_audit_swarm.py"):
+        assert (ROOT / ex).is_file(), f"Missing workflow example: {ex}"
     # Confirm every relative markdown file/image link and HTML src/srcset in README resolves on disk
     rel_targets = re.findall(r"\]\(([^)#\s]+)\)", readme) + re.findall(r'(?:src|srcset)="([^"]+)"', readme)
     for target in rel_targets:
