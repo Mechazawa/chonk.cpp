@@ -162,7 +162,7 @@ def test_96gb_resident_vram_and_np8_batching() -> None:
 def test_multiuser_np_bumps_max_in_graph_to_32() -> None:
     p1 = cl.create_launch_plan(
         bin_dir=Path("/bin"),
-        model=Path("/m/NemoChonk.gguf"),
+        model=Path("/m/Qwen4-35B-A3B.gguf"),
         os_override="linux",
         vram_tier="24GB",
         n_parallel=1,
@@ -170,7 +170,7 @@ def test_multiuser_np_bumps_max_in_graph_to_32() -> None:
     )
     p8 = cl.create_launch_plan(
         bin_dir=Path("/bin"),
-        model=Path("/m/NemoChonk.gguf"),
+        model=Path("/m/Qwen4-35B-A3B.gguf"),
         os_override="linux",
         vram_tier="24GB",
         n_parallel=8,
@@ -178,6 +178,17 @@ def test_multiuser_np_bumps_max_in_graph_to_32() -> None:
     )
     assert p1.env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] == "8"
     assert p8.env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] == "32"
+
+    # NemoChonk CUDA always enables max_in_graph=32 for wide verify & multi-user serving.
+    nemo_p1 = cl.create_launch_plan(
+        bin_dir=Path("/bin"),
+        model=Path("/m/NemoChonk.gguf"),
+        os_override="linux",
+        vram_tier="24GB",
+        n_parallel=1,
+        dry_run=True,
+    )
+    assert nemo_p1.env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] == "32"
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +198,7 @@ def test_multiuser_np_bumps_max_in_graph_to_32() -> None:
 @pytest.mark.parametrize(
     ("model_path", "expected_family", "expect_gdp3", "expected_prefetch", "expected_spec_type"),
     [
-        ("/models/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf", "nemochonk", True, "1", "draft-mtp"),
+        ("/models/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf", "nemochonk", True, "1", "ngram-mod,draft-mtp"),
         ("/models/Qwen4-35B-A3B-Q4_K_M.gguf", "qwen4-moe", False, "0", "draft-mtp"),
         ("/opt/chonk.cpp/Qwen4-35B-A3B.gguf", "qwen4-moe", False, "0", "draft-mtp"),
         ("/models/Qwen3.5-MoE-35B-A3B.gguf", "qwen4-moe", False, "0", "draft-mtp"),

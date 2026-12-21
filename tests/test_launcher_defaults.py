@@ -318,3 +318,131 @@ def test_multiuser_rejects_out_of_range_np(bad_np: int) -> None:
             bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"),
             os_override="linux", vram_gib=24, n_parallel=bad_np, threads=12,
         )
+
+
+# ---------------------------------------------------------------------------
+# v2.0.0 verified benchmark stack (2f2ac13): CUDA NemoChonk single & multi-user
+# ---------------------------------------------------------------------------
+
+EXPECTED_NEMOCHONK_V2_ENV = {
+    "LLAMA_NEMOCHONK_GDP3": "compact",
+    "LLAMA_CHONK_MEGAFUSE": "1",
+    "LLAMA_CHONK_WIDE_MXFP4": "1",
+    "LLAMA_CHONK_FILL_OPT": "1",
+    "LLAMA_CHONK_FILL_PRIO": "1",
+    "LLAMA_MOE_CACHE_EVICT_POLICY": "wtinylfu",
+    "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
+    "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
+    "LLAMA_MOE_CACHE_SPLIT_JOIN": "0",
+    "LLAMA_MOE_CACHE_FILL_CTAS": "4",
+    "LLAMA_MOE_CACHE_MAX_IN_GRAPH": "32",
+    "LLAMA_CHONK_ROLLBACK_STRIDE": "16",
+    "CHONK_DSA_RADIX_TOPK": "1",
+    "CHONK_SM120_MXFP4_W4A4": "0",
+    "CHONK_PP_LAYER_MAJOR": "0",
+    "CHONK_SM120A_MXFP4_TC": "0",
+}
+
+EXPECTED_NEMOCHONK_WIDE_SPEC_ENV = {
+    "LLAMA_SPEC_WIDE_VERIFY": "1",
+    "LLAMA_SPEC_NGRAM_EXACT": "1",
+    "LLAMA_SPEC_NGRAM_SCOPE": "session",
+    "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
+    "LLAMA_SPEC_MTP_BUCKETS": "1,2",
+}
+
+
+@pytest.mark.parametrize("os_name,vram_gib", [("linux", 24), ("windows", 24), ("linux", 32)])
+def test_nemochonk_cuda_single_user_emits_v2_benchmark_stack(os_name: str, vram_gib: int) -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        os_override=os_name,
+        vram_gib=vram_gib,
+        threads=12,
+        dry_run=True,
+    )
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert plan.env.get(k) == v, f"missing/wrong env {k}: got {plan.env.get(k)!r}, expected {v!r}"
+    for k, v in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV.items():
+        assert plan.env.get(k) == v, f"missing/wrong wide-spec env {k}: got {plan.env.get(k)!r}, expected {v!r}"
+
+    assert plan.cmd[plan.cmd.index("--spec-type") + 1] == "ngram-mod,draft-mtp"
+    assert plan.cmd[plan.cmd.index("--spec-rs-seq-max") + 1] == "31"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-max") + 1] == "31"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-min") + 1] == "2"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-match") + 1] == "4"
+    if os_name == "windows" and vram_gib == 24:
+        assert plan.profile.fitt_mib >= 3584
+
+
+def test_nemochonk_cuda_no_draft_keeps_v2_env_without_wide_spec() -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert plan.env.get(k) == v
+    for k in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV:
+        assert k not in plan.env
+    assert "--spec-type" not in plan.cmd
+    assert "--spec-rs-seq-max" not in plan.cmd
+
+
+@pytest.mark.parametrize("np_val", [8, 16, 32])
+def test_nemochonk_cuda_multiuser_omits_rs_seq_max_31_bloat(np_val: int) -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        n_parallel=np_val,
+        threads=12,
+        dry_run=True,
+    )
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert plan.env.get(k) == v
+    for k in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV:
+        assert k not in plan.env
+    assert plan.cmd[plan.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in plan.cmd
+    assert "--spec-ngram-mod-n-max" not in plan.cmd
+    assert plan.env["LLAMA_CHONK_MULTI_SLOT"] == "1"
+
+
+def test_vulkan_and_non_nemochonk_keep_safety_invariants() -> None:
+    vk = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q4_K_M.gguf"),
+        draft=Path("/m/mtp.gguf"),
+        backend="vulkan",
+        os_override="linux",
+        vram_gib=12,
+        threads=12,
+        dry_run=True,
+    )
+    assert vk.env["LLAMA_NEMOCHONK_GDP3"] == "0"
+    assert "LLAMA_CHONK_MEGAFUSE" not in vk.env
+    assert "LLAMA_SPEC_WIDE_VERIFY" not in vk.env
+    assert vk.cmd[vk.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in vk.cmd
+
+    qwen = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/Qwen4-35B-A3B-UD-IQ4_XS.gguf"),
+        draft=Path("/m/dflash2.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    assert "LLAMA_CHONK_MEGAFUSE" not in qwen.env
+    assert "LLAMA_SPEC_WIDE_VERIFY" not in qwen.env
+    assert qwen.cmd[qwen.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in qwen.cmd

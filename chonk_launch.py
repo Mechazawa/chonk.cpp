@@ -752,6 +752,7 @@ def build_launch_env(
     *,
     model_family: str,
     gpu_index: int | None = 0,
+    has_draft: bool = False,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     temp: float = 0.0,
@@ -783,9 +784,6 @@ def build_launch_env(
     if gpu_index is not None:
         env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
 
-    if model_family == "nemochonk":
-        env["LLAMA_NEMOCHONK_GDP3"] = "compact"
-
     if profile.use_moe_cache_fit:
         env["LLAMA_MOE_CACHE_FILL_CTAS"] = str(profile.fill_ctas)
         env["LLAMA_MOE_CACHE_BORROW"] = str(profile.moe_cache_borrow)
@@ -795,6 +793,34 @@ def build_launch_env(
         if profile.selective_prefill_stream:
             env["LLAMA_MOE_PREFILL_STREAM"] = "1"
             env["LLAMA_MOE_PREFILL_STREAM_SELECTIVE"] = "1"
+
+    if model_family == "nemochonk":
+        # Verified v2.0.0 (2f2ac13) CUDA NemoChonk runtime stack.
+        env.update({
+            "LLAMA_NEMOCHONK_GDP3": "compact",
+            "LLAMA_CHONK_MEGAFUSE": "1",
+            "LLAMA_CHONK_WIDE_MXFP4": "1",
+            "LLAMA_CHONK_FILL_OPT": "1",
+            "LLAMA_CHONK_FILL_PRIO": "1",
+            "LLAMA_MOE_CACHE_EVICT_POLICY": "wtinylfu",
+            "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
+            "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
+            "LLAMA_MOE_CACHE_FILL_CTAS": "4",
+            "LLAMA_MOE_CACHE_MAX_IN_GRAPH": "32",
+            "LLAMA_CHONK_ROLLBACK_STRIDE": "16",
+            "CHONK_DSA_RADIX_TOPK": "1",
+            "CHONK_SM120_MXFP4_W4A4": "0",
+            "CHONK_PP_LAYER_MAJOR": "0",
+            "CHONK_SM120A_MXFP4_TC": "0",
+        })
+        if profile.default_n_parallel == 1 and has_draft:
+            env.update({
+                "LLAMA_SPEC_WIDE_VERIFY": "1",
+                "LLAMA_SPEC_NGRAM_EXACT": "1",
+                "LLAMA_SPEC_NGRAM_SCOPE": "session",
+                "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
+                "LLAMA_SPEC_MTP_BUCKETS": "1,2",
+            })
 
     return env
 
@@ -893,7 +919,17 @@ def build_server_cmd(
             cmd.append("--no-mmproj-offload")
 
     if draft is not None:
-        spec_type = "draft-simple" if model_family == "mixtral" else "draft-mtp"
+        use_nemochonk_wide_spec = (
+            profile.backend == "cuda"
+            and model_family == "nemochonk"
+            and profile.default_n_parallel == 1
+        )
+        if use_nemochonk_wide_spec:
+            spec_type = "ngram-mod,draft-mtp"
+        elif model_family == "mixtral":
+            spec_type = "draft-simple"
+        else:
+            spec_type = "draft-mtp"
         cmd.extend([
             "--spec-type", spec_type,
             "--spec-draft-model", _target_path(draft, profile.os_name),
@@ -902,6 +938,13 @@ def build_server_cmd(
             "--spec-draft-ngl", "all",
             "--spec-draft-n-ubatch", str(profile.draft_ubatch),
         ])
+        if use_nemochonk_wide_spec:
+            cmd.extend([
+                "--spec-rs-seq-max", "31",
+                "--spec-ngram-mod-n-max", "31",
+                "--spec-ngram-mod-n-min", "2",
+                "--spec-ngram-mod-n-match", "4",
+            ])
 
     return cmd
 
@@ -946,6 +989,9 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
             raise LaunchConfigError("Vulkan backend must use static -ot, not CUDA -cmoe/--moe-cache-fit")
         if "--ludicrous" in plan.cmd:
             raise LaunchConfigError("Vulkan backend does not support --ludicrous CUDA cold-tail pruning")
+
+    if plan.profile.default_n_parallel > 1 and "--spec-rs-seq-max" in plan.cmd:
+        raise LaunchConfigError("multi-user (-np > 1) must not emit --spec-rs-seq-max wide RS snapshot bloat")
 
     if plan.profile.resident_vram:
         if "-cmoe" in plan.cmd:
@@ -1015,6 +1061,7 @@ def create_launch_plan(
         profile,
         model_family=eff_family,
         gpu_index=gpu_index,
+        has_draft=draft is not None,
         experimental_prefetch=experimental_prefetch,
         experimental_sniper=experimental_sniper,
         temp=temp,
