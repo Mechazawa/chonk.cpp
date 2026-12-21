@@ -119,9 +119,11 @@ Each script accepts `--mock-server` for a CPU dry run. Run generated code in a d
 *Strata Ultra leads on PP32K. Its published results use different hosts, packs and prompts.*
 
 ## Quality & Fidelity
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card3_quality_and_vram_envelope_dark.png"><img src="docs/charts_v2/card3_quality_and_vram_envelope_light.png" width="1200" alt="Archived task scores and WikiText-2 KLD"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card3_quality_and_vram_envelope_dark.png"><img src="docs/charts_v2/card3_quality_and_vram_envelope_light.png" width="1200" alt="Drop-in llama.cpp accuracy, kernel parity and hosted GGUF scores"></picture>
 
-Q6_K-MXFP4 measured **0.001809 mean KLD** against stock over all 572 WikiText-2 chunks. With Q8_0-MXFP4, we checked two edits on each of five GPUs. All ten 512-token code edits matched exactly; short generations can diverge (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+chonk.cpp is a drop-in llama.cpp replacement: run any standard GGUF with near-zero drift vs stock (0.001809 mean KLD across all 572 WikiText-2 chunks, PPL 6.6908 vs 6.6890).
+
+Our hosted NemoChonk packs and Qwen4 companions pass a <= 0.050 KLD gate (0.00211 to 0.03045 for NemoChonk). All ten 512-token code edits matched exactly; short generations can diverge ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 
 ## Qwen4-35B-A3B
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card1_qwen4_exact_3090_dark.png"><img src="docs/charts_v2/card1_qwen4_exact_3090_light.png" width="1200" alt="Fresh Qwen4 decode and a separate edit"></picture>
