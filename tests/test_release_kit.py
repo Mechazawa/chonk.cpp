@@ -363,26 +363,24 @@ def test_roadmap_doc_clean_and_readme_links_valid() -> None:
     assert "2f2ac13f27b785c79689b4f5bd628d173b51230e" in readme
     assert "scripts/install.sh" in readme
     assert "scripts/install.ps1" in readme
+    assert "docs/BENCHMARKS.md" in readme
     for asset in (
         "docs/visuals_v2/chonk_v2_hero_dark.svg",
         "docs/visuals_v2/chonk_v2_hero_light.svg",
-        "docs/visuals_v2/chonk_v2_terminal_demo_dark.svg",
-        "docs/visuals_v2/chonk_v2_terminal_demo_light.svg",
         "docs/visuals_v2/chonk_v2_arch_dark.svg",
         "docs/visuals_v2/chonk_v2_arch_light.svg",
         "docs/visuals_v2/chonk_v2_viral_race_readme.gif",
-        "docs/visuals_v2/chonk_v2_workflows_and_economics_dark.png",
-        "docs/visuals_v2/chonk_v2_workflows_and_economics_light.png",
         "docs/charts_v2/card1_qwen4_exact_3090_dark.png",
         "docs/charts_v2/card2_multigpu_nemochonk_dark.png",
         "docs/charts_v2/card3_quality_and_vram_envelope_dark.png",
         "docs/charts_v2/card4_multiuser_scaling_dark.png",
+        "docs/charts_v2/card5_v11_to_v20_dark.png",
     ):
         assert asset in readme, f"Missing expected v2.0 asset in README.md: {asset}"
         assert (ROOT / asset).is_file(), f"Missing v2.0 asset on disk: {asset}"
     assert (ROOT / "docs/visuals_v2/social_preview_v2.png").is_file()
     assert len(list((ROOT / "docs/visuals_v2").iterdir())) == 10
-    assert len(list((ROOT / "docs/charts_v2").iterdir())) == 16
+    assert len(list((ROOT / "docs/charts_v2").iterdir())) == 20
     for ex in ("examples/chonk_swarm_demo.py", "examples/chonk_best_of_n.py", "examples/chonk_pr_audit_swarm.py"):
         assert (ROOT / ex).is_file(), f"Missing workflow example: {ex}"
     # Confirm every relative markdown file/image link and HTML src/srcset in README resolves on disk
@@ -391,6 +389,20 @@ def test_roadmap_doc_clean_and_readme_links_valid() -> None:
         if target.startswith(("http://", "https://")):
             continue
         assert (ROOT / target).exists(), f"Broken relative link in README.md: {target}"
+
+    benchmarks_path = ROOT / "docs" / "BENCHMARKS.md"
+    assert benchmarks_path.is_file(), "Missing docs/BENCHMARKS.md"
+    bench = benchmarks_path.read_text(encoding="utf-8")
+    assert "\u2014" not in bench, "Em dash found in docs/BENCHMARKS.md"
+    assert "\u2013" not in bench, "En dash found in docs/BENCHMARKS.md"
+    assert "09d3048" not in bench, "Stale 09d3048 reference found in docs/BENCHMARKS.md"
+    assert "865.6" not in bench, "Stale 865.6 reference found in docs/BENCHMARKS.md"
+    assert "2f2ac13f27b785c79689b4f5bd628d173b51230e" in bench
+    bench_targets = re.findall(r"\]\(([^)#\s]+)\)", bench) + re.findall(r'(?:src|srcset)="([^"]+)"', bench)
+    for target in bench_targets:
+        if target.startswith(("http://", "https://")):
+            continue
+        assert (benchmarks_path.parent / target).exists(), f"Broken relative link in docs/BENCHMARKS.md: {target}"
 
 
 def test_release_workflow_v2_0_engine_p0_p1_gates() -> None:
