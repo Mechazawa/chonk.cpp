@@ -9,7 +9,7 @@
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
     <dc:title>Qwen4-35B-A3B on one RTX 3090</dc:title>
-    <dc:description>{"3060": "d4c4d8a49faffa940038dd60d5bc82f86463213050a2cc9b60ab4ffff78abb5b", "3090": "41aca6a38fcef949cc6536f9ce8cc0f212e35316f81391d68ca710c8894656e3", "4090": "46beb54c929686103d932ed8fb8bee7ffbb6fa42028e2ea0e70ebd5ffd32af11", "5090": "26a658b8da68f8df527be87e56f21dda6c03e82397d919f4f3abb22df1a7cdd9", "A4000": "2c4f464666a13f04558e5f552179f062c51b2dafcd2060756d59cab8b7cf219c", "compact": "5a7bf7a08f278fee48fc27c54cdaf5d210480150a10c01ee29edf3de4c87bd9d", "full": "82d84f060d63bd07e1e6c809277650d14188ae87d5888d33b9b8299f89376831", "qwen": "6adc6804d335d6099fcfd2874a42850ce665d7773562f57fd00a0ed11c9b1964"}</dc:description>
+    <dc:description>{"3060": "d4c4d8a49faffa940038dd60d5bc82f86463213050a2cc9b60ab4ffff78abb5b", "3090": "41aca6a38fcef949cc6536f9ce8cc0f212e35316f81391d68ca710c8894656e3", "4090": "46beb54c929686103d932ed8fb8bee7ffbb6fa42028e2ea0e70ebd5ffd32af11", "5090": "26a658b8da68f8df527be87e56f21dda6c03e82397d919f4f3abb22df1a7cdd9", "A4000": "2c4f464666a13f04558e5f552179f062c51b2dafcd2060756d59cab8b7cf219c", "compact": "24842c256421adb385574db7b67f799faa95058655d0b265786336e66867c61e", "files": "689541788d2c5abc51d04f328dc228ea4889abaed6207b1550f69e9af4866684", "full": "82d84f060d63bd07e1e6c809277650d14188ae87d5888d33b9b8299f89376831", "qwen": "6adc6804d335d6099fcfd2874a42850ce665d7773562f57fd00a0ed11c9b1964", "uniform": "5bc65f878200c6b92d4ca7559fa9e6dad9226e9e21da7c0b8cc2e8dd7ae1e5dc", "windows": "364f0f484e271b1dc0cd0a0cf10feaecc017ff9f3580444e796cc28666ea26d6"}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -2022,15 +2022,15 @@ z
    </g>
    <g id="text_13">
     <g id="patch_20">
-     <path d="M 816.2888 274.02 
-L 876.521769 274.02 
-L 876.521769 251.98 
-L 816.2888 251.98 
+     <path d="M 893.6188 274.02 
+L 953.851769 274.02 
+L 953.851769 251.98 
+L 893.6188 251.98 
 z
 " style="fill: #ffffff"/>
     </g>
     
-    <g style="fill: #111e2e" transform="translate(817.8088 267.935547) scale(0.19 -0.19)">
+    <g style="fill: #111e2e" transform="translate(895.1388 267.935547) scale(0.19 -0.19)">
      <defs>
       <path id="DejaVuSansMono-Bold-14" d="M 588 813 
 L 1619 813 
@@ -2244,15 +2244,15 @@ z
    </g>
    <g id="text_15">
     <g id="patch_21">
-     <path d="M 841.8632 326.02 
-L 902.096169 326.02 
-L 902.096169 303.98 
-L 841.8632 303.98 
+     <path d="M 893.6188 326.02 
+L 953.851769 326.02 
+L 953.851769 303.98 
+L 893.6188 303.98 
 z
 " style="fill: #ffffff"/>
     </g>
     
-    <g style="fill: #111e2e" transform="translate(843.3832 319.935547) scale(0.19 -0.19)">
+    <g style="fill: #111e2e" transform="translate(895.1388 319.935547) scale(0.19 -0.19)">
      <defs>
       <path id="DejaVuSansMono-Bold-1a" d="M 422 4666 
 L 3372 4666 
