@@ -355,14 +355,31 @@ def test_roadmap_doc_clean_and_readme_links_valid() -> None:
     assert "80ca635e13fe0baadbb82861e5937b0400ce7ba2" in doc
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "\u2014" not in readme, "Em dash found in README.md"
+    assert "\u2013" not in readme, "En dash found in README.md"
+    assert "09d3048" not in readme, "Stale 09d3048 reference found in README.md"
+    assert "865.6" not in readme, "Stale 865.6 reference found in README.md"
     assert "80ca635e13fe0baadbb82861e5937b0400ce7ba2" in readme
+    assert "2f2ac13f27b785c79689b4f5bd628d173b51230e" in readme
     assert "scripts/install.sh" in readme
     assert "scripts/install.ps1" in readme
-    assert "docs/visuals_v2/card1_v2_multigpu_scaling.png" in readme
-    assert "docs/visuals_v2/card2_v2_multimodel_and_arch.png" in readme
-    assert "docs/visuals_v2/card3_v2_quality_and_kld.png" in readme
-    # Confirm every relative markdown file/image link in README resolves on disk
-    for target in re.findall(r"\]\(([^)#\s]+)\)", readme):
+    for asset in (
+        "docs/visuals_v2/chonk_v2_hero_dark.svg",
+        "docs/visuals_v2/chonk_v2_hero_light.svg",
+        "docs/visuals_v2/chonk_v2_terminal_demo_dark.svg",
+        "docs/visuals_v2/chonk_v2_terminal_demo_light.svg",
+        "docs/visuals_v2/chonk_v2_arch_dark.svg",
+        "docs/visuals_v2/chonk_v2_arch_light.svg",
+        "docs/charts_v2/card1_qwen4_exact_3090_dark.png",
+        "docs/charts_v2/card2_multigpu_nemochonk_dark.png",
+        "docs/charts_v2/card3_quality_and_vram_envelope_dark.png",
+        "docs/charts_v2/card4_multiuser_scaling_dark.png",
+    ):
+        assert asset in readme, f"Missing expected v2.0 asset in README.md: {asset}"
+        assert (ROOT / asset).is_file(), f"Missing v2.0 asset on disk: {asset}"
+    # Confirm every relative markdown file/image link and HTML src/srcset in README resolves on disk
+    rel_targets = re.findall(r"\]\(([^)#\s]+)\)", readme) + re.findall(r'(?:src|srcset)="([^"]+)"', readme)
+    for target in rel_targets:
         if target.startswith(("http://", "https://")):
             continue
         assert (ROOT / target).exists(), f"Broken relative link in README.md: {target}"
