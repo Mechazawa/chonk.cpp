@@ -813,7 +813,7 @@ def build_launch_env(
             "CHONK_PP_LAYER_MAJOR": "0",
             "CHONK_SM120A_MXFP4_TC": "0",
         })
-        if profile.default_n_parallel == 1 and has_draft:
+        if profile.default_n_parallel == 1 and has_draft and temp == 0:
             env.update({
                 "LLAMA_SPEC_WIDE_VERIFY": "1",
                 "LLAMA_SPEC_NGRAM_EXACT": "1",
@@ -923,6 +923,7 @@ def build_server_cmd(
             profile.backend == "cuda"
             and model_family == "nemochonk"
             and profile.default_n_parallel == 1
+            and temp == 0
         )
         if use_nemochonk_wide_spec:
             spec_type = "ngram-mod,draft-mtp"

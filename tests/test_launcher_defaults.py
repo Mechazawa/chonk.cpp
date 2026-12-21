@@ -446,3 +446,30 @@ def test_vulkan_and_non_nemochonk_keep_safety_invariants() -> None:
     assert "LLAMA_SPEC_WIDE_VERIFY" not in qwen.env
     assert qwen.cmd[qwen.cmd.index("--spec-type") + 1] == "draft-mtp"
     assert "--spec-rs-seq-max" not in qwen.cmd
+
+
+def test_nemochonk_wide_ngram_spec_gated_on_greedy_temp_zero() -> None:
+    common = dict(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    greedy = cl.create_launch_plan(**common, temp=0.0)
+    assert greedy.cmd[greedy.cmd.index("--spec-type") + 1] == "ngram-mod,draft-mtp"
+    assert greedy.cmd[greedy.cmd.index("--spec-rs-seq-max") + 1] == "31"
+    for k, v in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV.items():
+        assert greedy.env.get(k) == v
+
+    sampled = cl.create_launch_plan(**common, temp=0.7)
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert sampled.env.get(k) == v
+    for k in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV:
+        assert k not in sampled.env
+    assert sampled.env["LLAMA_TARGET_GREEDY_ARGMAX"] == "0"
+    assert sampled.cmd[sampled.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in sampled.cmd
+    assert "--spec-ngram-mod-n-max" not in sampled.cmd
