@@ -372,7 +372,7 @@ def test_nemochonk_cuda_single_user_emits_v2_benchmark_stack(os_name: str, vram_
     assert plan.cmd[plan.cmd.index("--spec-rs-seq-max") + 1] == "31"
     assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-max") + 1] == "31"
     assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-min") + 1] == "2"
-    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-match") + 1] == "4"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-match") + 1] == "12"
     if os_name == "windows" and vram_gib == 24:
         assert plan.profile.fitt_mib >= 3584
 

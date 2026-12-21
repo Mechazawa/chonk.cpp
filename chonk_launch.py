@@ -944,7 +944,7 @@ def build_server_cmd(
                 "--spec-rs-seq-max", "31",
                 "--spec-ngram-mod-n-max", "31",
                 "--spec-ngram-mod-n-min", "2",
-                "--spec-ngram-mod-n-match", "4",
+                "--spec-ngram-mod-n-match", "12",
             ])
 
     return cmd

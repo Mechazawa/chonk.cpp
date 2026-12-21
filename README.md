@@ -2,20 +2,20 @@
 
 # chonk.cpp v2.0
 
-[Install](#install) | [Vision](#vision) | [Hardware & GPU Tiers](#choose-a-gpu) | [Multi-User](#same-workload-on-all-three-gpus) | [Single-Request](#nemochonk-single-request-decode) | [v1.1 -> v2.0](#from-v11-to-v20) | [Model Downloads](#model-downloads-hugging-face) | [Quality & Fidelity](#file-choice-and-fidelity) | [Qwen4](#qwen4-35b-a3b-on-a-24-gb-rtx-3090) | [FAQ](#faq-and-troubleshooting) | [Implementation](#implementation) | [Reproduce](#reproduce-the-runs)
+[Install](#install) | [Vision](#vision) | [Hardware & GPU Tiers](#choose-a-gpu) | [Multi-User](#multi-user-scaling) | [Single-Request](#nemochonk-single-request-decode) | [v1.1 -> v2.0](#from-v11-to-v20) | [Model Downloads](#model-downloads-hugging-face) | [Quality & Fidelity](#file-choice-and-fidelity) | [Qwen4](#qwen4-35b-a3b-on-a-24-gb-rtx-3090) | [FAQ](#faq-and-troubleshooting) | [Implementation](#implementation) | [Reproduce](#reproduce-the-runs)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/visuals_v2/chonk_v2_hero_dark.svg">
   <img src="docs/visuals_v2/chonk_v2_hero_light.svg" alt="NemoChonk 95B aggregate output rates on three GPUs">
 </picture>
 
-NemoChonk 95B at `-np 32`, one GPU per run
+chonk.cpp runs sparse MoE models that don't fit in VRAM. It keeps hot experts on the GPU and fetches the rest from host RAM over PCIe.
 
-**RTX 5090 733.5 / RTX 4090 443.8 / RTX 3090 431.8 generated tok/s over wall time.**
+## Multi-user scaling
 
-30 input / 128 output tokens, no draft, 512 ctx/slot at C32. Each request used a numbered copy of one Python task on Linux with Q8_0-MXFP4 at temperature 0. We forced the output length and streamed one batch per setting. Only the 5090 ran a 64-output warmup wave first at each setting.
+When several requests need the same expert, chonk.cpp can fetch it once. We ran NemoChonk 95B with 32 concurrent requests (`-np 32`) on one card at a time.
 
-At 32 concurrent requests, we divided 4,096 generated tokens by wall time including prefill. Across three GPUs, 189/189 requests completed in 18/18 batches. The p95 measures client completion time within each batch. We did not grade these answers.
+**RTX 5090 733.5 / RTX 4090 443.8 / RTX 3090 431.8 tok/s aggregate**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card4_multiuser_scaling_dark.png">
@@ -28,14 +28,16 @@ At 32 concurrent requests, we divided 4,096 generated tokens by wall time includ
 | 4090 | 443.76 | 5.46 s | 6.07 s | 9.19 s |
 | 3090 | 431.81 | 4.76 s | 6.52 s | 9.48 s |
 
+*p95 is the time by which 95% of clients in that batch finished.*
+
+*Method.* Linux, Q8_0-MXFP4, no draft, temperature 0. One streamed batch per setting, numbered copies of one Python task, 30 input / 128 output tokens fixed. Only the 5090 ran a 64-token warmup per request at each setting. At C32 (512 ctx/slot), we divided 4,096 output tokens by wall time including prefill. 189/189 requests finished in 18/18 batches. We didn't grade the answers.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/visuals_v2/chonk_v2_terminal_demo_dark.svg">
   <img src="docs/visuals_v2/chonk_v2_terminal_demo_light.svg" alt="32 of 32 requests completed with the target alone, 30 in and 128 out">
 </picture>
 
-## Same workload on all three GPUs
-
-Aggregate output tok/s including prefill. One numbered Python task, 30 input / 128 output tokens, no draft. At C32 each slot had 512 tokens of context. Only the 5090 ran a 64-output warmup wave.
+Each column doubles the number of simultaneous requests. Rates are total output tok/s.
 
 | RTX | -np 1 | -np 2 | -np 4 | -np 8 | -np 16 | -np 32 |
 | - | - | - | - | - | - | - |
@@ -43,17 +45,19 @@ Aggregate output tok/s including prefill. One numbered Python task, 30 input / 1
 | 4090 | 60.94 | 87.55 | 140.78 | 186.89 | 336.33 | 443.76 |
 | 3090 | 56.74 | 90.49 | 136.26 | 215.21 | 313.61 | 431.81 |
 
-At eight requests, the 16 GB A4000 delivered 103.93 tok/s and the 12 GB 3060 delivered 33.93 tok/s. These two batches are outside the 18-wave comparison.
+At eight requests, the 16 GB A4000 delivered 103.93 tok/s and the 12 GB 3060 delivered 33.93 tok/s. We ran those two batches separately.
 
 ### Eight Python modules on a Windows RTX 3090
 
-In Slot #53, eight concurrent requests used Q6_K-MXFP4 with no draft at temperature 0. After startup and warmup, generation took 22.505 s for 1,718 output tokens (76.34 tok/s aggregate). All 8/8 modules passed syntax checks and two harness assertions each within 22.552 s, including testing.
+We generated and tested eight modules in 22.552 s. All 8/8 passed a syntax check and two assertions each. Generation took 22.505 s for 1,718 tokens (76.34 tok/s aggregate).
 
-The [examples/chonk_swarm_demo.py](https://github.com/V3sr/chonk.cpp/blob/v2.0.0/examples/chonk_swarm_demo.py) client runs generated Python. **It is not a sandbox.** Use a disposable environment with resource limits, no secrets and no important files. The client used `--agents 8 --max-tokens 640 --timeout 180` with a warmed server configured separately for `-np 8 -c 16384`.
+Slot #53 ran eight requests at once on Q6_K-MXFP4 with no draft and temperature 0. We timed the run after startup and warmup.
+
+The [examples/chonk_swarm_demo.py](https://github.com/V3sr/chonk.cpp/blob/v2.0.0/examples/chonk_swarm_demo.py) client executes generated Python. **It is not a sandbox.** Use a disposable environment with resource limits, no secrets and no important files. Run `--agents 8 --max-tokens 640 --timeout 180` against a server started with `-np 8 -c 16384`.
 
 ### What Strata measured
 
-The two teams ran different workloads. We did not run a matched head-to-head test. Rates are in tok/s. PP32K counts prompt tokens. C32 counts generated tokens across 32 requests, including prefill time.
+**Strata leads on PP32K across all three GPUs.** On the 5090, Ultra reported 10,116.3 prompt tok/s and we measured 3,852.05. The teams used different prompts and packs.
 
 | Engine | Workload | RTX 5090 | RTX 4090 | RTX 3090 |
 | - | - | - | - | - |
@@ -67,17 +71,15 @@ The two teams ran different workloads. We did not run a matched head-to-head tes
 | Strata | Controller limit (requests) | 1 | 1 | 1 |
 | Strata | Ultra PP32K | 10,116 | 7,350 | 3,178 |
 
-We used the public `Q8_0-MXFP4` GGUF on `2f2ac13`. Code Edit 2 matched the greedy control on 512/512 tokens on each card. Across all five GPUs, W31 matched 11/20 complete sequences.
+*Rates in tok/s.* PP32K counts prompt tokens. C32 counts total output across 32 requests. Our public `Q8_0-MXFP4` GGUF on `2f2ac13` matched the greedy control on 512/512 tokens for Code Edit 2 on each card. [Strata 0.2.36](https://github.com/Niko1221/Strata/releases/tag/v0.2.36) used a writing prompt, 128K context and Ultra or Compact `.strata` packs.
 
-[Strata 0.2.36](https://github.com/Niko1221/Strata/releases/tag/v0.2.36) used a different writing prompt, 128K context and Ultra or Compact `.strata` packs. **Strata leads on published PP32K** on all three GPUs. On the 5090, Ultra reported 10,116.3 prompt tok/s and we measured 3,852.05.
+We didn't measure Strata batch throughput. The controller limit comes from source. Strata sets `PARALLEL_MAX = 1` in `nemochonk_family.py:89` in [0.2.36](https://github.com/Niko1221/Strata/blob/v0.2.36/terminal/strata_control/nemochonk_family.py#L89) and [0.2.36.1](https://github.com/Niko1221/Strata/blob/v0.2.36.1/terminal/strata_control/nemochonk_family.py#L89). Strata also ships GGUF code. Both engines publish their code under MIT. Upstream llama.cpp also supports expert caching and parallel serving.
 
-Both engines publish MIT code. Strata's NemoChonk controller sets `PARALLEL_MAX = 1` at `nemochonk_family.py:89` in [0.2.36](https://github.com/Niko1221/Strata/blob/v0.2.36/terminal/strata_control/nemochonk_family.py#L89) and [0.2.36.1](https://github.com/Niko1221/Strata/blob/v0.2.36.1/terminal/strata_control/nemochonk_family.py#L89). Strata's source tree includes separate GGUF code. We did not measure Strata batch throughput. Upstream llama.cpp also supports expert caching and parallel serving.
-
-Strata Compact measured 0.0669 mean KL against BF16 in [0.2.35](https://github.com/Niko1221/Strata/releases/tag/v0.2.35) and 0.0418 against the original model in the [pack card](https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata). Our Compact test used Q6_K-MXFP4. Different references and samples mean these figures cannot rank the files.
+Strata Compact measured 0.0669 mean KL against BF16 in [0.2.35](https://github.com/Niko1221/Strata/releases/tag/v0.2.35) and 0.0418 against the original model in the [pack card](https://huggingface.co/strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata). We used Q6_K-MXFP4 for Compact. The references and samples differ, so the KL scores cannot rank the files.
 
 ## From v1.1 to v2.0
 
-The v2.0 runs recorded faster repeats on all three GPUs and slower first passes on the 4090 and 3090. The first three rates measure single-request decode. C8 and C32 count aggregate output over wall time, including prefill. All rates are in tok/s.
+Repeats got faster on all three cards. First passes got slower on the 4090 and 3090.
 
 | RTX | Version | First pass | Immediate repeat | Diverse 4K | C8 | C32 |
 | - | - | - | - | - | - | - |
@@ -88,14 +90,14 @@ The v2.0 runs recorded faster repeats on all three GPUs and slower first passes 
 | 3090 | [v1.1](docs/receipts/vast_rtx3090_24gb_v1_1_receipt.json) | 97.5 | 119.3 | 108.2 | 130.6 | n/a |
 | 3090 | v2.0 | 74.1 | 243.6 | 161.7 | 215.2 | 431.8 |
 
-Both Linux runs used 41 input and 256 output tokens for short code. Hosts and settings differed. The v1.1 C8 prompts had 45 input tokens each. The v2.0 (`2f2ac13`) batches used a numbered Python task with 30 input tokens per request and no draft. Both generated 128 tokens per request. The v1.1 receipts stop at C8.
+*Linux, tok/s.* The first three rates measure decode. C8 and C32 include prefill across the batch. Both versions used 41 in / 256 out for code and 128 out per batch request. At C8, v1.1 used 45 input tokens and v2.0 used 30 input tokens. The hosts and settings changed, and v1.1 stopped at C8.
 
 - A [separate RTX 3090 run](docs/receipts/rtx3090_arm_e_100tps_finisher_receipt.json) reached 209.1 tok/s at C8. The table uses the Linux suite common to all three cards.
 - On the [same Windows RTX 3090](docs/receipts/rtx3090_v2_release_matrix_receipt.json), stock `llama.cpp` decoded at 37.2 tok/s and v1.1 (the archive's `chonk_v2_q8` entry) at 91.3 tok/s. These are three-run medians with Q8_0-MXFP4, 4K context, 3,806 input and 128 output tokens.
 
 ## Choose a GPU
 
-NemoChonk keeps most experts in host memory. The GPU caches the experts it uses most and fetches others over PCIe. The single-request CUDA tests used Q8_0-MXFP4 and an MTP draft. Together the files occupy 55,311,424,992 bytes, 51.51 GiB. Host RAM is installed capacity. Peak VRAM covers the short code test.
+Budget space in host RAM for the weights. The Q8_0-MXFP4 target and MTP draft we used for single-request CUDA tests total 51.51 GiB (55,311,424,992 bytes).
 
 | GPU | Host RAM (GiB) | Context | Peak VRAM (MiB) | Draft | Backend |
 | - | - | - | - | - | - |
@@ -105,7 +107,7 @@ NemoChonk keeps most experts in host memory. The GPU caches the experts it uses 
 | RTX 4090 24 GB | 503.52 | 16384 | 21696 | MTP | CUDA |
 | RTX 5090 32 GB | 251.41 | 16384 | 30174 | MTP | CUDA |
 
-The RTX A4000 reported 15,352 MiB of total VRAM. The 16 GB label names the product tier.
+*Short code, one request.* Host RAM shows installed capacity. The 16 GB RTX A4000 reported 15,352 MiB of VRAM.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/visuals_v2/chonk_v2_arch_dark.svg">
@@ -114,7 +116,9 @@ The RTX A4000 reported 15,352 MiB of total VRAM. The 16 GB label names the produ
 
 ## Install
 
-Once the v2.0.0 tag and archives are available, use a system with AVX2, FMA, F16C and BMI2, 64-bit Python 3.10 or newer and a compatible NVIDIA driver. Check that the [release](https://github.com/V3sr/chonk.cpp/releases) is v2.0.0. Download and review the installer for your OS from that tag. The installer checks the archive against `SHA256SUMS.txt`.
+You'll need AVX2, FMA, F16C and BMI2, 64-bit Python 3.10 or newer, and a compatible NVIDIA driver.
+
+Once the [v2.0.0 release](https://github.com/V3sr/chonk.cpp/releases) has a tag and archives, download and review the installer for your OS. It checks the archive against `SHA256SUMS.txt`.
 
 [Windows PowerShell installer](https://raw.githubusercontent.com/V3sr/chonk.cpp/v2.0.0/scripts/install.ps1)
 
@@ -130,43 +134,44 @@ bash install.sh --version v2.0.0 --backend cuda
 
 For a Linux CUDA source build, run `bash scripts/build_linux_cuda.sh --v2.0 --portable` from the tagged checkout.
 
-Open a new terminal. Use `Get-Command chonk -All` or `type -a chonk` to check the launcher path. Confirm the version and engine in `BUNDLE_INFO.txt`. Keep weights outside the install directory. Check the [NemoChonk files](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/tree/main) with `Get-FileHash -Algorithm SHA256 *.gguf` or `sha256sum *.gguf`.
+1. Open a new terminal and run `Get-Command chonk -All` or `type -a chonk`. Check the version and engine in `BUNDLE_INFO.txt`.
+2. Save the [NemoChonk files](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/tree/main) outside the install directory. Verify them with `Get-FileHash -Algorithm SHA256 *.gguf` or `sha256sum *.gguf`.
 
 [Model downloads and checksums](#model-downloads-hugging-face) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/V3sr/chonk.cpp/blob/main/release_bundle/colab_g4_nemochonk_nano.ipynb) [G4 setup guide](release_bundle/COLAB_G4_GUIDE.md) (RTX PRO 6000, 96 GB)
 
-Start a one-slot smoke test in the folder containing the target and draft.
+Start one slot from the folder with the target and draft.
 
 ```bash
 chonk -m NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf -md mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf -c 8192 -np 1
 ```
 
-Wait for `/health` on the local server to succeed. Send a short prompt. For sampled chat, restart with `--temp 0.8` and set the same temperature in the client. For a greedy control, omit `-md` and its filename and use `--temp 0`. If memory runs short, check available host RAM and VRAM, close other applications and reduce context. The launcher can print a plan with `--dry-run --vram-gib 24`. Server options such as `--moe-cache-fit` belong to `llama-server`.
+When `/health` succeeds, send a short prompt.
+
+- For chat, restart with `--temp 0.8` and match it in the client.
+- For a greedy control, remove `-md` and its filename and set `--temp 0`.
+- If memory runs short, check free RAM and VRAM, close other apps or lower the context size. Preview the launch with `--dry-run --vram-gib 24`. Pass server options like `--moe-cache-fit` to `llama-server`.
 
 ## Vision
 
-Download the matching Q8_0 projector from [Model Downloads](#model-downloads-hugging-face). Run one server at a time, without a draft. Add `--no-mmproj-offload` to run the image encoder on CPU and leave more VRAM for the model.
+Pick the matching [Q8_0 projector](#model-downloads-hugging-face) and run one server at a time without a draft. To save VRAM, run the image encoder on CPU with `--no-mmproj-offload`.
 
-**NemoChonk 95B**. Use the public Q8_0 target below or substitute the Q6_K target used in the image check.
+**NemoChonk 95B** takes the public Q8_0 target below. We used Q6_K for the image test.
 
 ```text
 chonk -m NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf --mmproj mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf -c 8192 -np 1
 ```
 
-**Qwen4-35B-A3B**. Set `CHONK_QWEN4_HOST_PLE=1` in the environment. Use the patched server with the first UD-IQ4_XS shard and the Q8_0 embedding file.
+**Qwen4-35B-A3B** needs `CHONK_QWEN4_HOST_PLE=1`. Run the patched server with the first UD-IQ4_XS shard and the Q8_0 embedding file.
 
 ```text
 llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --ple Qwen4-35B-A3B-engram-Q8_0.gguf_file -ot "per_layer_token_embd=CPU,token_embd.weight=CUDA0" --mmproj mmproj-Qwen4-35B-A3B-Q8_0.gguf -c 4096 -np 1
 ```
 
-Send an image and a text question through the chat completions endpoint. In Slot #53 on a Windows RTX 3090, both servers returned HTTP 200 on `2f2ac13`. We did not grade image accuracy.
+Send an image and a question to the chat completions endpoint. On a Windows RTX 3090 (Slot #53, `2f2ac13`), `nemo_vision` and `qwen_vision` both returned HTTP 200. We checked the response status only.
 
 ## NemoChonk single request decode
 
-We sent the same 41-token Python prompt twice to a running Linux server. Each request generated 256 output tokens with `temp=0`, `cache_prompt=false`, MTP and session n-gram speculation. Decode excludes prefill. Sampled chat at `temp > 0` or a Windows desktop using WDDM can differ.
-
-**W31 matched 11/20 complete pairs** against greedy controls in a separate test. That covers 10/10 code edits and 1/10 short cases. The short parity prompt had 49 input tokens and generated 256 then 512 tokens.
-
-The 4K decode columns show medians of three passes over each text, with 128 output tokens per pass. PP measures prompt processing with one output. PP32K used a 33,792-token context. All rates are in tok/s.
+We sent the same Python prompt twice to a running server. Use **First pass** for a new request and **Immediate repeat** for the same code in the same session.
 
 | RTX | First pass | Immediate repeat | Diverse 4K | Repeated 4K | PP4K | PP32K |
 | - | - | - | - | - | - | - |
@@ -176,7 +181,9 @@ The 4K decode columns show medians of three passes over each text, with 128 outp
 | A4000 | 40.34 | 67.29 | 52.30 | 55.18 | 1,175 | 1,198 |
 | 3060 | 14.94 | 28.11 | 19.95 | 20.34 | 374 | 384 |
 
-Two experimental RTX 5090 prefill runs exceeded the 30,559 MiB profile cap. This table uses the standard configuration.
+*Decode, tok/s excluding prefill.* Linux, 41 in / 256 out for code, `temp=0`, `cache_prompt=false`, MTP and session n-gram speculation. Sampling (`temp > 0`) or Windows WDDM can change the rates. Each 4K column gives the median of three passes per text, 128 tokens out.
+
+*PP counts prompt tokens/s with one output token.* PP32K used a 33,792-token context. We used the standard profile here. Two experimental 5090 prefill runs exceeded its 30,559 MiB cap.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card2_multigpu_nemochonk_dark.png">
@@ -185,9 +192,9 @@ Two experimental RTX 5090 prefill runs exceeded the 30,559 MiB profile cap. This
 
 ## Model Downloads (Hugging Face)
 
-[V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/tree/main) had 65.9k+ downloads on Dec 21, 2026. Start with Q8_0 and the MTP draft. We could not verify public access to the staged NemoChonk files or the staged companions in `V3sr/Qwen4-35B-A3B-chonk-GGUF`.
+Start with [NemoChonk Q8_0 and the MTP draft](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/tree/main). As of Dec 21, 2026, we counted 65.9k+ HF downloads and 305 GitHub stars. We haven't confirmed public access to the staged NemoChonk files or the staged `V3sr/Qwen4-35B-A3B-chonk-GGUF` companions.
 
-The `<= 0.050` mean KLD cutoff applies to the evaluated text packs and companions. Projectors use image checks. Upstream bodies are separate downloads. The UD-IQ4_XS body measured 0.160167 and is excluded from the companion pack.
+We use `<= 0.050` mean KLD for text packs and companions, and image checks for projectors. Download upstream bodies separately. UD-IQ4_XS scored 0.160167 and is excluded from the companion pack.
 
 | Model | File or source | Size | Use or mean KLD |
 | - | - | - | - |
@@ -216,7 +223,7 @@ The `<= 0.050` mean KLD cutoff applies to the evaluated text packs and companion
 
 ## File choice and fidelity
 
-Under W31 speculative verification, both code edits matched the greedy control on all five GPUs (2/2 edits, 512/512 tokens each). Only the 4090 matched the first short case. All five diverged on the second. The table counts matching token positions. KLD measures a separate distribution check on Q8_0-MXFP4.
+**W31 matched the greedy control on 11/20 sequences** (10/10 edits, 1/10 short cases). Only the 4090 matched Short 1. Every GPU diverged on Short 2.
 
 | RTX | Short 1 | Short 2 | Edit 1 | Edit 2 | Mean KLD (8 chunks) |
 | - | - | - | - | - | - |
@@ -226,9 +233,11 @@ Under W31 speculative verification, both code edits matched the greedy control o
 | A4000 | 212/256 | 116/512 | 512/512 | 512/512 | 0.000000 |
 | 3060 | 122/256 | 58/512 | 512/512 | 512/512 | 0.000000 |
 
+*Cells count matching token positions.* The short tests used a 49-token prompt with 256 then 512 outputs. Each GPU matched both 512-token edits. The last column gives mean KLD for Q8_0-MXFP4 on eight WikiText-2 chunks.
+
 On a Windows RTX 3090, Q6_K-MXFP4 completed 572/572 WikiText-2 chunks (292,864 tokens processed). Mean KLD was 0.001809 ± 0.000025 against reused stock logits. PPL was 6.6908 vs 6.6890 for stock. SameTopP was 98.045%.
 
-An earlier Windows RTX 3090 test of **Compact H128-IQ3_S** (42.38 GiB) measured 0.030447 mean KLD against Q6_K-MXFP4 over 32 WikiText-2 chunks. Use the chonk.cpp Dual-Bank loader with `CHONK_DUALBANK_ENABLE=1`. The speed tables use a different target. Uniform-IQ3_S missed the 0.050 cutoff at 0.142915 and was excluded.
+**Compact H128-IQ3_S** (42.38 GiB) averaged 0.030447 KLD against Q6_K-MXFP4 on 32 WikiText-2 chunks in an earlier Windows RTX 3090 run. Load it with `CHONK_DUALBANK_ENABLE=1` in chonk.cpp. The speed tests used Q8_0-MXFP4. We left out Uniform-IQ3_S because its KLD (0.142915) exceeded 0.050.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card3_quality_and_vram_envelope_dark.png">
@@ -237,7 +246,7 @@ An earlier Windows RTX 3090 test of **Compact H128-IQ3_S** (42.38 GiB) measured 
 
 ### Archived Pack Evaluations (`docs/receipts/`)
 
-We tested the same public `Q8_0-MXFP4` pack on both tasks and included `Q6_K-MXFP4` in the WikiText-2 check. We did not rerun these evaluations on `2f2ac13`.
+These older runs used the public `Q8_0-MXFP4` pack. We did not rerun them on `2f2ac13`.
 
 - [LiveCodeBench v6](docs/receipts/stage3_lcb_v6_colab_g4_receipt.json) on RTX PRO 6000 with 32K context. **89.1%** (156/175 problems passed).
 - [GPQA Diamond](docs/receipts/stage3_gpqa_diamond_pro6000_receipt.json) on RTX PRO 6000. **82.3%** (163/198 correct). The denominator includes 22 truncated answers at the 16K cap.
@@ -245,9 +254,15 @@ We tested the same public `Q8_0-MXFP4` pack on both tasks and included `Q6_K-MXF
 
 ## Qwen4-35B-A3B on a 24 GB RTX 3090
 
-Qwen4-35B-A3B used the [Unsloth body](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) with separate [V3sr companions](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/tree/main). On Windows, build `2f2ac13f27b785c79689b4f5bd628d173b51230e` kept the per-layer embedding table in host RAM. After warmup, four fresh prompts with UD-IQ4_XS and a DFlash-2 draft averaged **195.66 tok/s** during decode on the RTX 3090. A separate edit reached 247.26 tok/s. Each prompt ran once for 512 output tokens. K2048 produced 5/5 bit-exact token sequences by SHA-256 against the quantized reference. This checks repeatability on those prompts.
+Qwen4-35B-A3B averaged **195.66 tok/s** on four fresh prompts after warmup on a Windows RTX 3090. A separate edit reached 247.26 tok/s. Both rates measure decode.
 
-Use `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` from Unsloth, plus `Qwen4-35B-A3B-engram-Q8_0.gguf_file` and `dflash2-Qwen4-35B-A3B-Q4_K_M.gguf` from the companion pack. Follow the Qwen4 card's direct server instructions.
+We kept the per-layer embedding table in host RAM. Each prompt ran once for 512 tokens with [Unsloth's UD-IQ4_XS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) and a DFlash-2 draft from the [V3sr companions](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/tree/main). K2048 gave 5/5 bit-exact matches against the quantized reference on these prompts, checked by token SHA-256.
+
+Follow the Qwen4 card to start `llama-server` with these files.
+
+- Unsloth body, `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`
+- Host embeddings, `Qwen4-35B-A3B-engram-Q8_0.gguf_file`
+- Draft, `dflash2-Qwen4-35B-A3B-Q4_K_M.gguf`
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card1_qwen4_exact_3090_dark.png">
@@ -258,15 +273,15 @@ Use `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` from Unsloth, plus `Qwen4-35B-
 
 ### Why does my Windows RTX 3090 chat run at about 75 tok/s instead of 244?
 
-For a fresh chat, start with **First pass** (74.1 tok/s on Linux). **Immediate repeat** (243.6) reused the same Python prompt. **Code Edit 2** (244.1) was a separate edit. On repeated code, the session can predict longer stretches of tokens from earlier output.
+On Linux, the 3090 decoded the first pass at **74.1 tok/s**. It reached **243.6 tok/s** when we sent the same Python prompt again. Earlier output lets the draft predict longer spans. Code Edit 2 (244.1 tok/s) used a different request.
 
-- Match the benchmark with `--temp 0` and a greedy client. With `--temp 0.8`, sampling changes the output and can reduce draft acceptance.
-- Check the PCIe link under load. At the same lane count, Gen3 has half the bandwidth of Gen4 for expert transfers. Leave VRAM free for the Windows desktop under WDDM and check the expert cache size at startup.
-- Check the CUDA launcher's `--dry-run` output for `-lm none`. This disables `mmap`, which can fault weights back in from disk under memory pressure. Make sure the weights fit in host RAM.
+- Match the server and client at `--temp 0`. Sampling at `--temp 0.8` can reduce draft acceptance.
+- Check PCIe under load. Gen3 gives expert transfers half the bandwidth of Gen4 at the same lane count. Check the expert cache size at startup and leave VRAM for the Windows desktop (WDDM).
+- Look for `-lm none` in the CUDA launcher's `--dry-run` output. It disables `mmap` so the OS won't have to read mapped weights back from disk under memory pressure. Make sure the weights fit in RAM.
 
 ### Why did v1.2.0 Linux CUDA crash with `SIGILL`?
 
-The binary used GFNI instructions that some CPUs lack ([#6](https://github.com/V3sr/chonk.cpp/issues/6)). Use v1.2.2 or newer. Portable builds target AVX2, FMA, F16C and BMI2. CI runs an ISA scan for unsupported instructions. [#11](https://github.com/V3sr/chonk.cpp/pull/11) added a warning for native builds. Use `--portable` when building for another machine.
+The binary required GFNI, which some CPUs lack ([#6](https://github.com/V3sr/chonk.cpp/issues/6)). Use v1.2.2 or newer. Portable builds target AVX2, FMA, F16C and BMI2. CI runs an ISA scan for unsupported instructions. [#11](https://github.com/V3sr/chonk.cpp/pull/11) added a warning for native builds. Use `--portable` when building for another machine.
 
 ### What does the `pattern ^ses` warning mean?
 
@@ -274,19 +289,22 @@ The `llama.cpp` JSON Schema converter needs both anchors. Without the final `$`,
 
 ## Implementation
 
-The [C++ and CUDA sources](csrc/) cover expert caching, graph selection, GDP3 snapshots and greedy decoding. Build [the host self-test](csrc/chonk_selftest.cpp) with a C++17 compiler. It runs without weights or a GPU.
+See [csrc/](csrc/) for the C++ and CUDA code that caches experts, selects graphs, saves GDP3 snapshots and runs greedy decode. You can run [the host self-test](csrc/chonk_selftest.cpp) with a C++17 compiler, no weights or GPU required.
 
 The [consolidated patch](patches/chonk-v2.0.patch) applies to llama.cpp `80ca635e13fe0baadbb82861e5937b0400ce7ba2`.
 
 ## Reproduce the runs
 
-Both models used build `2f2ac13f27b785c79689b4f5bd628d173b51230e`. Use the pinned llama.cpp revision and patch above. Keep the prompt order, cache state, target and draft fixed. Record total elapsed time separately from decode. [Earlier receipts](https://github.com/V3sr/chonk.cpp/tree/main/docs/receipts) document previous releases.
+We ran both models on build `2f2ac13f27b785c79689b4f5bd628d173b51230e`. Use the pinned llama.cpp revision and patch above. Match the prompt order, cache state, target and draft. Time decode and the full request separately. [Earlier receipts](https://github.com/V3sr/chonk.cpp/tree/main/docs/receipts) document previous releases.
 
 ### Windows checks and credits
 
-Slot #53 used `2f2ac13` on a Windows RTX 3090. For #8, three 100,000-character inputs and one 98,000-character input returned HTTP 200 from `/tokenize`. For #9, with `-c 256000` allocated, a 43-token prompt generated 1,024 tokens at 80.93 tok/s with zero logged errors. This exercised a short prompt, leaving most of the context unused. Both `nemo_vision` and `qwen_vision` returned HTTP 200 in separate image smoke tests. We did not score image accuracy.
+On a Windows RTX 3090 (Slot #53, `2f2ac13`), we checked both Windows fixes.
 
-Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) by the ggml authors under MIT. Thanks to [lesterppo for the CPU portability warning in #11](https://github.com/V3sr/chonk.cpp/pull/11) and SampleGHUsername for [#8](https://github.com/V3sr/chonk.cpp/issues/8) and [#9](https://github.com/V3sr/chonk.cpp/issues/9).
+- #8. `/tokenize` returned HTTP 200 for three 100,000-character inputs and one 98,000-character input.
+- #9. With `-c 256000` allocated, a 43-token prompt generated 1,024 tokens at 80.93 tok/s with zero logged errors. Most of the context stayed empty.
+
+chonk.cpp builds on [llama.cpp](https://github.com/ggml-org/llama.cpp) by the ggml authors (MIT). Thanks to [lesterppo for the CPU portability warning in #11](https://github.com/V3sr/chonk.cpp/pull/11) and SampleGHUsername for [#8](https://github.com/V3sr/chonk.cpp/issues/8) and [#9](https://github.com/V3sr/chonk.cpp/issues/9).
 
 Mistral and NVIDIA pretrained NemoChonk through the Nemotron Coalition. The [Mistral 5 Ecosystem Open-Weight License](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md) covers its weights. Attribution 2026 - Mistral. [Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B) uses Apache-2.0. We used [Unsloth's UD-IQ4_XS](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) and the [ggml-org projector](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF).
 
@@ -294,4 +312,4 @@ Mistral and NVIDIA pretrained NemoChonk through the Nemotron Coalition. The [Mis
 
 ### Experimental Flags
 
-The optional `--ludicrous` mode prunes cold experts and can change generated tokens. We left it off for these runs.
+We left `--ludicrous` off. It prunes cold experts and can change the output.
