@@ -366,3 +366,28 @@ def test_roadmap_doc_clean_and_readme_links_valid() -> None:
         if target.startswith(("http://", "https://")):
             continue
         assert (ROOT / target).exists(), f"Broken relative link in README.md: {target}"
+
+
+def test_release_workflow_v2_0_engine_p0_p1_gates() -> None:
+    """Verify v2.0 consolidated engine patch, commit pin, sm_120a TC, NCCL off, and --threads 0."""
+    patch_file = ROOT / "patches" / "chonk-v2.0.patch"
+    assert patch_file.is_file() and patch_file.stat().st_size > 1_000_000
+
+    raw = WORKFLOW_PATH.read_text(encoding="utf-8")
+    data = yaml.safe_load(raw)
+    triggers = data.get("on") or data.get(True)
+    dispatch_inputs = triggers["workflow_dispatch"]["inputs"]
+    assert dispatch_inputs["use_v2_0_engine"]["type"] == "boolean"
+    assert dispatch_inputs["use_v2_0_engine"]["default"] is True
+
+    env = data["env"]
+    assert env["CHONK_ENGINE_COMMIT"] == "09d3048dab729cf2daf524a9283e77144cca3a33"
+
+    build_steps = data["jobs"]["build"]["steps"]
+    step_runs = "\n".join(s.get("run", "") for s in build_steps)
+    assert "patches/chonk-v2.0.patch" in step_runs
+    assert "-DCHONK_SM120A_MXFP4_TC=ON" in step_runs
+    assert "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON" in step_runs
+    assert "-DCMAKE_CUDA_FLAGS=--threads 0" in step_runs
+    assert "-DLLAMA_BUILD_COMMIT=" in step_runs
+    assert "engine_commit=" in step_runs

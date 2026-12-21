@@ -20,9 +20,11 @@ ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 LLAMA_CPP_REPO="${LLAMA_CPP_REPO:-https://github.com/ggml-org/llama.cpp.git}"
 LLAMA_CPP_BASE_SHA="${LLAMA_CPP_BASE_SHA:-80ca635e13fe0baadbb82861e5937b0400ce7ba2}"
+CHONK_ENGINE_COMMIT="${CHONK_ENGINE_COMMIT:-09d3048dab729cf2daf524a9283e77144cca3a33}"
 V1_PATCH="${ROOT_DIR}/release_bundle/chonk-v1.1.patch"
 V2_PATCH="${ROOT_DIR}/patches/chonk-v2-broadening.patch"
 V2_SNIPER_PATCH="${ROOT_DIR}/patches/chonk-v2-sniper-strikes.patch"
+V2_0_PATCH="${ROOT_DIR}/patches/chonk-v2.0.patch"
 
 SRC_DIR="${ROOT_DIR}/llama_src"
 BUILD_DIR=""
@@ -34,6 +36,7 @@ JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 USE_VULKAN=0
 PORTABLE=0
 APPLY_V2=0
+APPLY_V2_0=0
 FETCH=1
 DRY_RUN=0
 BUNDLE_CUDA_LIBS=0
@@ -48,6 +51,7 @@ Options:
   --cuda-archs ARCHS   auto (default, from nvidia-smi), all, native, or a CMake list like "86;89"
   --build-type TYPE    CMake build type (default: Release)
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
+  --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 09d3048) directly onto pinned base
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
   --portable           Build a portable x86-64 AVX2/FMA CPU backend (-DGGML_NATIVE=OFF,
@@ -78,6 +82,7 @@ while [[ $# -gt 0 ]]; do
     --build-type) BUILD_TYPE="$2"; shift 2 ;;
     -j|--jobs) JOBS="$2"; shift 2 ;;
     --v1.2|--v2) APPLY_V2=1; shift ;;
+    --v2.0) APPLY_V2_0=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
     --portable) PORTABLE=1; shift ;;
@@ -210,6 +215,11 @@ prepare_source() {
     fi
   fi
 
+  if [[ "${APPLY_V2_0}" -eq 1 ]]; then
+    apply_patch "${V2_0_PATCH}" nowarn
+    return 0
+  fi
+
   if [[ "${APPLY_V2}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${V2_SNIPER_PATCH}" >/dev/null 2>&1; then
     echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}") + $(basename -- "${V2_SNIPER_PATCH}")"
     return 0
@@ -259,6 +269,10 @@ if [[ "${PORTABLE}" -eq 1 ]]; then
   )
 fi
 
+if [[ "${APPLY_V2_0}" -eq 1 ]]; then
+  CMAKE_ARGS+=("-DLLAMA_BUILD_COMMIT=${CHONK_ENGINE_COMMIT}")
+fi
+
 if [[ "${USE_VULKAN}" -eq 1 ]]; then
   CMAKE_ARGS+=("-DGGML_VULKAN=ON" "-DGGML_CUDA=OFF")
 else
@@ -269,6 +283,15 @@ else
     "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
     "-DGGML_CUDA_FA_QUANTS=${CUDA_FA_QUANTS:-all}"
   )
+  if [[ "${APPLY_V2_0}" -eq 1 ]]; then
+    CMAKE_ARGS+=(
+      "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON"
+      "-DCMAKE_CUDA_FLAGS=--threads 0"
+    )
+    if [[ ";${CUDA_ARCHS};" == *";120a-real;"* && ";${CUDA_ARCHS};" != *";120;"* ]]; then
+      CMAKE_ARGS+=("-DCHONK_SM120A_MXFP4_TC=ON")
+    fi
+  fi
   # Without an NVIDIA driver (containers, CI) only the toolkit's libcuda.so stub exists,
   # so linking executables against libggml-cuda.so fails on its libcuda.so.1 symbols.
   # Defer those to runtime, same as llama.cpp's own CUDA container build.
