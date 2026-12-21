@@ -208,7 +208,8 @@ def test_posix_print_cmd_round_trips(plan: cl.LaunchPlan) -> None:
     # every flag line starts with the flag
     for line in lines[len(plan.env) + 1:]:
         assert line.startswith("  -")
-    assert "  -m " in text and "  --no-warmup \\" in text
+    assert "  -m " in text and "  --temp 0 \\" in text
+    assert "--no-warmup" not in plan.cmd
 
     tokens = shlex.split(text.replace(" \\\n", " "))
     n_env = len(plan.env)
@@ -473,3 +474,26 @@ def test_nemochonk_wide_ngram_spec_gated_on_greedy_temp_zero() -> None:
     assert sampled.cmd[sampled.cmd.index("--spec-type") + 1] == "draft-mtp"
     assert "--spec-rs-seq-max" not in sampled.cmd
     assert "--spec-ngram-mod-n-max" not in sampled.cmd
+
+
+def test_warmup_enabled_by_default_and_no_warmup_opt_out() -> None:
+    common = dict(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    for os_name in ("linux", "windows"):
+        default_plan = cl.create_launch_plan(**common, os_override=os_name)
+        assert "--no-warmup" not in default_plan.cmd
+
+        opt_out_plan = cl.create_launch_plan(**common, os_override=os_name, no_warmup=True)
+        assert "--no-warmup" in opt_out_plan.cmd
+
+    assert cl.parse_args(["-m", "/m/x.gguf"]).no_warmup is False
+    assert cl.parse_args(["-m", "/m/x.gguf", "--no-warmup"]).no_warmup is True
+
+    posix_opt_out = cl.create_launch_plan(**common, os_override="linux", no_warmup=True)
+    assert "--no-warmup" in shlex.split(cl.format_shell_command(posix_opt_out).replace(" \\\n", " "))

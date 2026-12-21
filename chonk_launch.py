@@ -850,6 +850,7 @@ def build_server_cmd(
     cache_mib: int = 0,
     jinja: bool = False,
     ludicrous: bool = False,
+    no_warmup: bool = False,
     temp: float = 0.0,
 ) -> list[str]:
     if not math.isfinite(temp) or temp < 0:
@@ -891,10 +892,11 @@ def build_server_cmd(
         "-t", str(threads),
         "-tb", str(threads),
         "--cache-ram", str(profile.cache_ram_mib),
-        "--no-warmup",
         "--temp", "0" if temp == 0 else str(temp),
         "--seed", "35028",
     ]
+    if no_warmup:
+        cmd.append("--no-warmup")
 
     if profile.backend == "vulkan":
         cmd.extend(["-ot", build_vulkan_ot_pattern(profile.vulkan_gpu_moe_layers)])
@@ -1028,6 +1030,7 @@ def create_launch_plan(
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     ludicrous: bool = False,
+    no_warmup: bool = False,
     jinja: bool = False,
     temp: float = 0.0,
     host: str = "127.0.0.1",
@@ -1084,6 +1087,7 @@ def create_launch_plan(
         cache_mib=cache_mib,
         jinja=jinja,
         ludicrous=ludicrous,
+        no_warmup=no_warmup,
         temp=temp,
     )
     rejected_off = {k: "OFF" for k in (*REJECTED_ENV_VARS, *REJECTED_CLI_FLAGS)}
@@ -1408,6 +1412,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
+    p.add_argument(
+        "--no-warmup",
+        action="store_true",
+        help="Skip llama-server startup warmup (default: warmup enabled for faster first-pass decode)",
+    )
     p.add_argument("--host", default="127.0.0.1", help="Server bind host")
     p.add_argument("--port", type=int, default=8080, help="Server listen port")
     p.add_argument("--temp", "--temperature", type=float, default=0.0,
@@ -1450,6 +1459,7 @@ def main(argv: list[str] | None = None) -> int:
             experimental_prefetch=args.experimental_prefetch,
             experimental_sniper=args.experimental_sniper,
             ludicrous=args.ludicrous,
+            no_warmup=args.no_warmup,
             jinja=args.jinja,
             temp=args.temp,
             host=args.host,
