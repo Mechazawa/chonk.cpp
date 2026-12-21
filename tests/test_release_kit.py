@@ -381,7 +381,7 @@ def test_release_workflow_v2_0_engine_p0_p1_gates() -> None:
     assert dispatch_inputs["use_v2_0_engine"]["default"] is True
 
     env = data["env"]
-    assert env["CHONK_ENGINE_COMMIT"] == "09d3048dab729cf2daf524a9283e77144cca3a33"
+    assert env["CHONK_ENGINE_COMMIT"] == "2f2ac13f27b785c79689b4f5bd628d173b51230e"
 
     build_steps = data["jobs"]["build"]["steps"]
     step_runs = "\n".join(s.get("run", "") for s in build_steps)

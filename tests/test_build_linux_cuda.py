@@ -331,12 +331,12 @@ def test_v2_0_flag_applies_consolidated_patch_and_enables_cuda_v2_flags(tmp_path
     assert applies[0].endswith("patches/chonk-v2.0.patch")
 
     cfg = _configure_line(lines)
-    assert "-DLLAMA_BUILD_COMMIT=09d3048dab729cf2daf524a9283e77144cca3a33" in cfg
+    assert "-DLLAMA_BUILD_COMMIT=2f2ac13f27b785c79689b4f5bd628d173b51230e" in cfg
     assert "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON" in cfg
     assert "-DCMAKE_CUDA_FLAGS=--threads 0" in cfg
     assert "-DCHONK_SM120A_MXFP4_TC=ON" in cfg
 
     # Without 120a-real (e.g. single RTX 3090 sm_86), do not force CHONK_SM120A_MXFP4_TC=ON
     cfg_3090 = _configure_line(_ok(_run(tmp_path, "--v2.0", "--portable", gpu_caps=["8.6"])))
-    assert "-DLLAMA_BUILD_COMMIT=09d3048dab729cf2daf524a9283e77144cca3a33" in cfg_3090
+    assert "-DLLAMA_BUILD_COMMIT=2f2ac13f27b785c79689b4f5bd628d173b51230e" in cfg_3090
     assert "-DCHONK_SM120A_MXFP4_TC=ON" not in cfg_3090

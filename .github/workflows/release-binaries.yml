@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       use_v2_0_engine:
-        description: "Apply consolidated patches/chonk-v2.0.patch (09d3048) on top of pinned base (true for v2.0+, false for v1.1/v1.2 hotfix)"
+        description: "Apply consolidated patches/chonk-v2.0.patch (2f2ac13) on top of pinned base (true for v2.0+, false for v1.1/v1.2 hotfix)"
         required: false
         type: boolean
         default: true
@@ -34,7 +34,7 @@ permissions:
 
 env:
   LLAMA_CPP_BASE_SHA: "80ca635e13fe0baadbb82861e5937b0400ce7ba2"
-  CHONK_ENGINE_COMMIT: "09d3048dab729cf2daf524a9283e77144cca3a33"
+  CHONK_ENGINE_COMMIT: "2f2ac13f27b785c79689b4f5bd628d173b51230e"
   CUDA_VERSION: "12.8.0"
   CUDA_ARCHS: "75;86;89;120a-real"
   VULKAN_VERSION: "1.4.357.0"

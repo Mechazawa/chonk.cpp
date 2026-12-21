@@ -20,7 +20,7 @@ ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 LLAMA_CPP_REPO="${LLAMA_CPP_REPO:-https://github.com/ggml-org/llama.cpp.git}"
 LLAMA_CPP_BASE_SHA="${LLAMA_CPP_BASE_SHA:-80ca635e13fe0baadbb82861e5937b0400ce7ba2}"
-CHONK_ENGINE_COMMIT="${CHONK_ENGINE_COMMIT:-09d3048dab729cf2daf524a9283e77144cca3a33}"
+CHONK_ENGINE_COMMIT="${CHONK_ENGINE_COMMIT:-2f2ac13f27b785c79689b4f5bd628d173b51230e}"
 V1_PATCH="${ROOT_DIR}/release_bundle/chonk-v1.1.patch"
 V2_PATCH="${ROOT_DIR}/patches/chonk-v2-broadening.patch"
 V2_SNIPER_PATCH="${ROOT_DIR}/patches/chonk-v2-sniper-strikes.patch"
@@ -51,7 +51,7 @@ Options:
   --cuda-archs ARCHS   auto (default, from nvidia-smi), all, native, or a CMake list like "86;89"
   --build-type TYPE    CMake build type (default: Release)
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
-  --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 09d3048) directly onto pinned base
+  --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 2f2ac13) directly onto pinned base
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
   --portable           Build a portable x86-64 AVX2/FMA CPU backend (-DGGML_NATIVE=OFF,
