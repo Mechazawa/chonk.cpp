@@ -1,5 +1,3 @@
-> HOLD / MEASURED REVIEW / DO NOT PUBLISH
-
 # chonk.cpp v2.0 benchmarks
 
 Build `2f2ac13f27b785c79689b4f5bd628d173b51230e`. The Linux runs used NemoChonk 95B Q8_0-MXFP4. Decode excludes prefill. Serving counts generated tokens over elapsed time, including prefill.
@@ -33,7 +31,7 @@ These rented machines had more RAM than the models need. The table shows install
 
 We sent the same Python prompt twice to a running server. **Cold** measures the first request. **Warm** measures the repeat in the same session.
 
-Signed `2f2ac13` runs. For 3090/4090/5090 decode we used `chonk_launch.py`'s defaults (`n_match=12` and startup warmup on). A4000/3060, C1 to C32, prefill and eight-chunk KLD come from the five-GPU run.
+Signed `2f2ac13` runs. The 3090/4090/5090 decode runs used `n_match=12` with startup warmup enabled. As of `b586071`, `chonk_launch.py` uses `n_match=12` and keeps startup warmup on by default. A4000/3060, C1 to C32, prefill and eight-chunk KLD come from the five-GPU run.
 
 | RTX | Cold | Warm | Diverse 4K | Repeated 4K | PP4K | PP32K |
 | - | - | - | - | - | - | - |
@@ -127,6 +125,30 @@ Three-GPU rerun with `n_match=12`. Matching token positions against the archived
 | 4090 | 212/256 | 224/512 | 512/512 | 512/512 |
 | 3090 | 25/256 | 104/512 | 512/512 | 512/512 |
 
+## Model downloads and SHA-256 checksums
+
+Get the Qwen4 body from Unsloth and the [four companions from V3sr](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF).
+
+| Model | File or source | Size | Use or mean KLD |
+| - | - | - | - |
+| NemoChonk | [`Q8_0-MXFP4`](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/blob/main/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf) | 53.38 GB | Speed tables. 0.00211 KLD vs BF16-MXFP4 |
+| NemoChonk | `Q6_K-MXFP4` (uploading / staged) | 52.19 GB | 0.00475 KLD vs BF16-MXFP4. 0.001809 KLD vs stock over 572 chunks |
+| NemoChonk | `DualBank-H128-IQ3_S-im256` (uploading / staged) | 42.38 GiB | 0.030447 KLD vs Q6_K-MXFP4. Set `CHONK_DUALBANK_ENABLE=1` |
+| NemoChonk | [`mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf`](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/blob/main/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf) | 1.80 GiB | Optional MTP draft |
+| NemoChonk | [ggml-org Q8_0 projector](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/blob/main/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf) | 1.83 GB | Vision |
+| Qwen4 | [Unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main) `UD-IQ4_XS`, `UD-Q4_K_M`, `Q8_0` | Varies | Speed tests used UD-IQ4_XS shard 1. [ggml-org](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/tree/main) lists plain `Q4_K_M`. |
+| Qwen4 | [`dflash2-Qwen4-35B-A3B-Q4_K_M.gguf`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/dflash2-Qwen4-35B-A3B-Q4_K_M.gguf) | 229 MiB | DFlash-2 draft for text |
+| Qwen4 | [`Qwen4-35B-A3B-engram-Q8_0.gguf_file`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/Qwen4-35B-A3B-engram-Q8_0.gguf_file) | 20.27 GiB | Host embedding table. **0.0000 PLE KLD**. Keep the extension. |
+| Qwen4 | [`mmproj-Qwen4-35B-A3B-Q8_0.gguf`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/mmproj-Qwen4-35B-A3B-Q8_0.gguf) | 586 MiB | Vision projector |
+| Qwen4 | [`adapters/qwen4_astra_wsp_v4.gguf`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/adapters/qwen4_astra_wsp_v4.gguf) | 489 KiB | LoRA adapter. **0.000205 KLD** over 16 chunks |
+
+| File | Bytes | SHA-256 | Use |
+| - | - | - | - |
+| `NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf` | 53,382,838,528 | `e79d2191f53f239f8e136d73a755d0cec24f28c12bf636005b4f5465d9cd474a` | Speed tables |
+| `NemoChonk-Nano-95B-A7B-Preview-Q6_K-MXFP4.gguf` | 52,189,010,176 | `f4a6c4bd3ba7295386db7d239c503aa6d2787b4f3acfbf7e5b8bb3540a64869f` | 572-chunk check |
+| `NemoChonk-Nano-95B-A7B-Q6K-F16p-DualBank-H128-IQ3_S-im256.gguf` | 45,505,748,960 | `37dded6c3c280cd4ae6461f665302ca32cd73d32e1aff729c108a921927870e4` | 42.38 GiB, 0.030447 KLD vs Q6_K-MXFP4 |
+| `mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf` | 1,928,586,464 | `62d56f8c3599cdc8299c33f05ce162053ca425027100b1edefb8ef8080f9069e` | Optional MTP draft |
+
 ## Fidelity and excluded packs
 
 On a Windows RTX 3090, Q6_K-MXFP4 completed 572/572 WikiText-2 chunks (292,864 tokens processed). Mean KLD was 0.001809 ± 0.000025 against reused stock logits. PPL was 6.6908 vs 6.6890 for stock. SameTopP was 98.045%.
@@ -187,7 +209,7 @@ Strata Compact measured 0.0669 mean KL against BF16 in [0.2.35](https://github.c
 
 ### Windows checks and credits
 
-On a Windows RTX 3090 (Slot #53, `2f2ac13`), we checked both Windows fixes.
+On a Windows RTX 3090 (`2f2ac13`), we checked both Windows fixes.
 
 - #8. `/tokenize` returned HTTP 200 for three 100,000-character inputs and one 98,000-character input.
 - #9. With `-c 256000` allocated, a 43-token prompt generated 1,024 tokens at 80.93 tok/s with zero logged errors. Most of the context stayed empty.
@@ -198,7 +220,7 @@ Mistral and NVIDIA pretrained NemoChonk through the Nemotron Coalition. The [Mis
 
 On the same Windows run, `nemo_vision` and `qwen_vision` returned HTTP 200. We checked response status only.
 
-Windows RTX 3090 · Q6_K-MXFP4 · 8 agents · Slot #55. **16.4s parallel vs 29.5s serial · 1.80x · 8/8 PASS** in both runs. Parallel generation averaged 108.4 tok/s across eight requests.
+Linux RTX 5090 · Q8_0-MXFP4 · 8 agents · 6.9s parallel vs 16.2s serial · 2.33x faster · 261.7 tok/s · 8/8 PASS on both runs.
 
 The [swarm example](https://github.com/V3sr/chonk.cpp/blob/v2.0.0/examples/chonk_swarm_demo.py) executes generated Python. **It is not a sandbox.** Use a disposable environment without secrets.
 

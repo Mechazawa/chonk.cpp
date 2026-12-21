@@ -1,5 +1,3 @@
-> HOLD / MEASURED REVIEW / DO NOT PUBLISH
-
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/visuals_v2/chonk_v2_hero_dark.svg"><img src="docs/visuals_v2/chonk_v2_hero_light.svg" alt="chonk.cpp v2.0 on RTX 5090: single-user decode and aggregate serving"></picture>
 
 Run NemoChonk 95B on one 12 to 32 GB GPU by keeping frequently used experts in VRAM and the rest in system RAM.
@@ -26,20 +24,20 @@ Wait for `GET /health` on port `8080` to return HTTP 200.
 
 <details><summary>Model downloads and SHA-256 checksums</summary>
 
-Staged files may be unavailable. Get the Qwen4 body from Unsloth.
+Get the Qwen4 body from Unsloth and the [four companions from V3sr](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF).
 
 | Model | File or source | Size | Use or mean KLD |
 | - | - | - | - |
-| NemoChonk | [`Q8_0-MXFP4`](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/blob/main/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf) | 53.38 GB | Speed tables. 0.00211 vs BF16-MXFP4 |
-| NemoChonk | `Q6_K-MXFP4` (staged) | 52.19 GB | 0.00475 vs BF16-MXFP4. 0.001809 vs stock over 572 chunks |
-| NemoChonk | `DualBank-H128-IQ3_S-im256` (staged) | 42.38 GiB | 0.030447 vs Q6_K-MXFP4. Set `CHONK_DUALBANK_ENABLE=1` |
+| NemoChonk | [`Q8_0-MXFP4`](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/blob/main/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf) | 53.38 GB | Speed tables. 0.00211 KLD vs BF16-MXFP4 |
+| NemoChonk | `Q6_K-MXFP4` (uploading / staged) | 52.19 GB | 0.00475 KLD vs BF16-MXFP4. 0.001809 KLD vs stock over 572 chunks |
+| NemoChonk | `DualBank-H128-IQ3_S-im256` (uploading / staged) | 42.38 GiB | 0.030447 KLD vs Q6_K-MXFP4. Set `CHONK_DUALBANK_ENABLE=1` |
 | NemoChonk | [`mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf`](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/blob/main/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf) | 1.80 GiB | Optional MTP draft |
 | NemoChonk | [ggml-org Q8_0 projector](https://huggingface.co/ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/blob/main/mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf) | 1.83 GB | Vision |
 | Qwen4 | [Unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main) `UD-IQ4_XS`, `UD-Q4_K_M`, `Q8_0` | Varies | Speed tests used UD-IQ4_XS shard 1. [ggml-org](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/tree/main) lists plain `Q4_K_M`. |
-| Qwen4 | `dflash2-Qwen4-35B-A3B-Q4_K_M.gguf` | 229 MiB | Staged DFlash-2 draft for text |
-| Qwen4 | `Qwen4-35B-A3B-engram-Q8_0.gguf_file` | 20.27 GiB | Staged host embedding table. Keep the extension. |
-| Qwen4 | [`mmproj-Qwen4-35B-A3B-Q8_0.gguf`](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/blob/main/mmproj-Qwen4-35B-A3B-Q8_0.gguf) | 586 MiB | ggml-org vision projector |
-| Qwen4 | `adapters/qwen4_astra_wsp_v4.gguf` | 489 KiB | Staged LoRA adapter, 0.000205 over 16 chunks |
+| Qwen4 | [`dflash2-Qwen4-35B-A3B-Q4_K_M.gguf`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/dflash2-Qwen4-35B-A3B-Q4_K_M.gguf) | 229 MiB | DFlash-2 draft for text |
+| Qwen4 | [`Qwen4-35B-A3B-engram-Q8_0.gguf_file`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/Qwen4-35B-A3B-engram-Q8_0.gguf_file) | 20.27 GiB | Host embedding table. **0.0000 PLE KLD**. Keep the extension. |
+| Qwen4 | [`mmproj-Qwen4-35B-A3B-Q8_0.gguf`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/mmproj-Qwen4-35B-A3B-Q8_0.gguf) | 586 MiB | Vision projector |
+| Qwen4 | [`adapters/qwen4_astra_wsp_v4.gguf`](https://huggingface.co/V3sr/Qwen4-35B-A3B-chonk-GGUF/blob/main/adapters/qwen4_astra_wsp_v4.gguf) | 489 KiB | LoRA adapter. **0.000205 KLD** over 16 chunks |
 
 | File | Bytes | SHA-256 | Use |
 | - | - | - | - |
@@ -64,7 +62,7 @@ For Qwen4 set `CHONK_QWEN4_HOST_PLE=1` and use the patched server.
 llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --ple Qwen4-35B-A3B-engram-Q8_0.gguf_file -ot "per_layer_token_embd=CPU,token_embd.weight=CUDA0" --mmproj mmproj-Qwen4-35B-A3B-Q8_0.gguf -c 4096 -np 1
 ```
 
-Windows RTX 3090 (Slot #53) returned HTTP 200 for both models. We tested NemoChonk with Q6_K and checked status only.
+Windows RTX 3090 returned HTTP 200 for both models. We tested NemoChonk with Q6_K and checked status only.
 
 </details>
 
@@ -92,11 +90,11 @@ Restart without the draft for 32 slots of 512 tokens each. `chonk -m NemoChonk-N
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/charts_v2/card4_multiuser_scaling_dark.png"><img src="docs/charts_v2/card4_multiuser_scaling_light.png" width="1200" alt="Concurrent batch throughput"></picture>
 
-<details><summary>Watch eight agents race on a Windows RTX 3090 and run the examples</summary>
+<details><summary>Watch eight coding agents race on one RTX 5090 and run the examples</summary>
 
-Windows RTX 3090 · Q6_K-MXFP4 · 8 agents · Slot #55. **16.4s parallel vs 29.5s serial · 1.80x · 8/8 PASS** in both runs. Parallel generation averaged 108.4 tok/s across eight requests.
+Linux RTX 5090 · Q8_0-MXFP4 · 8 agents · 6.9s parallel vs 16.2s serial · 2.33x faster · 261.7 tok/s · 8/8 PASS on both runs.
 
-![Serial and parallel runs of the same eight Python tasks](docs/visuals_v2/chonk_v2_viral_race_readme.gif)
+![Serial and parallel runs of the same eight Python tasks](docs/visuals_v2/chonk_v2_5090_8agent_race_readme.gif)
 
 - [Generate and test eight modules](examples/chonk_swarm_demo.py)
 - [Pick a solution by running tests](examples/chonk_best_of_n.py)
@@ -108,14 +106,14 @@ Each script accepts `--mock-server` for a CPU dry run. Run generated code in a d
 
 ## vs Strata v0.2.36
 
-| RTX 5090 (tok/s) | Strata v0.2.36 Ultra | chonk.cpp v2.0 |
+| Dimension | Strata v0.2.36 (Ultra 47.2 GiB) | chonk.cpp v2.0 (Q8_0 49.7 GiB) |
 | - | - | - |
-| Cold | Not reported | 218.5 |
-| Warm | Not reported | 623.4 |
-| Multi-user C32 | Not reported | 733.5 |
-| PP32K | 10,116 | 3,852 |
+| Format | Packaged `.strata` (rejects community GGUF) | Standard open GGUF (llama.cpp compatible) |
+| Concurrent slots | `1` slot (`PARALLEL_MAX = 1`) | **`32` slots** (`733.5` / `443.8` / `431.8` tok/s) |
+| Single-user decode (5090 / 4090 / 3090) | `326.5` / `139.5` / `119.7` *(published DMTP-5)* | **`218.5-623.4`** / **`112.9-236.9`** / **`102.6-216.7`** *(Cold-Warm; Diverse 4K `501.3 / 184.4 / 172.6`)* |
+| Long prefill PP32K (5090) | **`10,116`** *(published)* | `3,852` |
 
-*Different hosts, workloads and packs. [Strata](https://github.com/Niko1221/Strata/releases/tag/v0.2.36) reports writing decode (Ultra 326.5, Compact 367.8 tok/s) and leads on PP32K (10,116 vs 3,852 prompt tok/s).*
+*Published Strata Ultra numbers use different hosts, packs and prompts; neither engine timed the other's config.*
 
 ## Quality & Fidelity
 
