@@ -3,13 +3,18 @@ name: Release Prebuilt Binaries
 on:
   workflow_dispatch:
     inputs:
+      use_v2_0_engine:
+        description: "Apply consolidated patches/chonk-v2.0.patch (2f2ac13) on top of pinned base (true for v2.0+, false for v1.1/v1.2 hotfix)"
+        required: false
+        type: boolean
+        default: true
       apply_v2_broadening:
-        description: "Apply broadening + Sniper patches on top of chonk-v1.1.patch (true for v1.2+, false for v1.1 hotfix)"
+        description: "Apply broadening + Sniper patches on top of chonk-v1.1.patch (only used when use_v2_0_engine is false)"
         required: false
         type: boolean
         default: true
       release_tag:
-        description: "Release tag for workflow_dispatch (required, e.g. v1.2.1)"
+        description: "Release tag for workflow_dispatch (required, e.g. v2.0.0)"
         required: false
         type: string
         default: ""
@@ -29,6 +34,7 @@ permissions:
 
 env:
   LLAMA_CPP_BASE_SHA: "80ca635e13fe0baadbb82861e5937b0400ce7ba2"
+  CHONK_ENGINE_COMMIT: "2f2ac13f27b785c79689b4f5bd628d173b51230e"
   CUDA_VERSION: "12.8.0"
   CUDA_ARCHS: "75;86;89;120a-real"
   VULKAN_VERSION: "1.4.357.0"
@@ -39,6 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.cfg.outputs.version }}
+      use_v2_0: ${{ steps.cfg.outputs.use_v2_0 }}
       apply_v2: ${{ steps.cfg.outputs.apply_v2 }}
       draft: ${{ steps.cfg.outputs.draft }}
       prerelease: ${{ steps.cfg.outputs.prerelease }}
@@ -68,6 +75,7 @@ jobs:
         shell: bash
         env:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_USE_V2_0: ${{ inputs.use_v2_0_engine }}
           INPUT_APPLY_V2: ${{ inputs.apply_v2_broadening }}
           INPUT_DRAFT: ${{ inputs.draft_release }}
           INPUT_CUDA_FA_QUANTS: ${{ inputs.cuda_fa_quants }}
@@ -85,6 +93,7 @@ jobs:
             echo "Invalid release_tag: ${VERSION}" >&2
             exit 1
           fi
+          USE_V2_0="${INPUT_USE_V2_0:-true}"
           APPLY_V2="${INPUT_APPLY_V2:-true}"
           DRAFT="${INPUT_DRAFT:-true}"
           FA_QUANTS="${INPUT_CUDA_FA_QUANTS:-all}"
@@ -98,6 +107,7 @@ jobs:
             DRAFT="true"
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "use_v2_0=${USE_V2_0}" >> "${GITHUB_OUTPUT}"
           echo "apply_v2=${APPLY_V2}" >> "${GITHUB_OUTPUT}"
           echo "draft=${DRAFT}" >> "${GITHUB_OUTPUT}"
           echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
@@ -154,7 +164,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-${{ needs.resolve-config.outputs.apply_v2 }}-${{ hashFiles('release_bundle/chonk-v1.1.patch', 'patches/chonk-v2-broadening.patch', 'patches/chonk-v2-sniper-strikes.patch') }}
+          key: ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-${{ needs.resolve-config.outputs.use_v2_0 }}-${{ needs.resolve-config.outputs.apply_v2 }}-${{ hashFiles('patches/chonk-v2.0.patch', 'release_bundle/chonk-v1.1.patch', 'patches/chonk-v2-broadening.patch', 'patches/chonk-v2-sniper-strikes.patch') }}
           restore-keys: |
             ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-
 
@@ -290,18 +300,24 @@ jobs:
         run: |
           set -euo pipefail
           git -C llama_src config core.longpaths true
-          echo "Checking release_bundle/chonk-v1.1.patch..."
-          git -C llama_src apply --whitespace=nowarn --check "${GITHUB_WORKSPACE}/release_bundle/chonk-v1.1.patch"
-          git -C llama_src apply --whitespace=nowarn "${GITHUB_WORKSPACE}/release_bundle/chonk-v1.1.patch"
-          if [[ "${{ needs.resolve-config.outputs.apply_v2 }}" == "true" ]]; then
-            echo "Checking patches/chonk-v2-broadening.patch..."
-            git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2-broadening.patch"
-            git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2-broadening.patch"
-            echo "Checking patches/chonk-v2-sniper-strikes.patch..."
-            git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2-sniper-strikes.patch"
-            git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2-sniper-strikes.patch"
+          if [[ "${{ needs.resolve-config.outputs.use_v2_0 }}" == "true" ]]; then
+            echo "Checking patches/chonk-v2.0.patch (engine ${CHONK_ENGINE_COMMIT})..."
+            git -C llama_src apply --whitespace=nowarn --check "${GITHUB_WORKSPACE}/patches/chonk-v2.0.patch"
+            git -C llama_src apply --whitespace=nowarn "${GITHUB_WORKSPACE}/patches/chonk-v2.0.patch"
           else
-            echo "Skipping v2 broadening and sniper patches (v1.1 hotfix mode)."
+            echo "Checking release_bundle/chonk-v1.1.patch..."
+            git -C llama_src apply --whitespace=nowarn --check "${GITHUB_WORKSPACE}/release_bundle/chonk-v1.1.patch"
+            git -C llama_src apply --whitespace=nowarn "${GITHUB_WORKSPACE}/release_bundle/chonk-v1.1.patch"
+            if [[ "${{ needs.resolve-config.outputs.apply_v2 }}" == "true" ]]; then
+              echo "Checking patches/chonk-v2-broadening.patch..."
+              git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2-broadening.patch"
+              git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2-broadening.patch"
+              echo "Checking patches/chonk-v2-sniper-strikes.patch..."
+              git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2-sniper-strikes.patch"
+              git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2-sniper-strikes.patch"
+            else
+              echo "Skipping v2 broadening and sniper patches (v1.1 hotfix mode)."
+            fi
           fi
 
       - name: Configure and build (Linux)
@@ -314,10 +330,20 @@ jobs:
           export CCACHE_DIR="$HOME/.ccache"
           args=(--no-fetch --src llama_src --build-dir build --portable
                 --cmake-arg -DLLAMA_BUILD_TESTS=OFF
+                --cmake-arg -DLLAMA_OPENSSL=OFF
                 --cmake-arg -DCMAKE_C_COMPILER_LAUNCHER=ccache
                 --cmake-arg -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+          if [[ "${{ needs.resolve-config.outputs.use_v2_0 }}" == "true" ]]; then
+            args+=(--cmake-arg "-DLLAMA_BUILD_COMMIT=${CHONK_ENGINE_COMMIT}")
+          fi
           if [[ "${{ matrix.backend }}" == "cuda" ]]; then
-            args+=(--cuda-archs "$CUDA_ARCHS" --cmake-arg -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache)
+            args+=(--cuda-archs "$CUDA_ARCHS"
+                   --cmake-arg -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
+                   --cmake-arg -DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON
+                   --cmake-arg "-DCMAKE_CUDA_FLAGS=--threads 0")
+            if [[ "${{ needs.resolve-config.outputs.use_v2_0 }}" == "true" ]]; then
+              args+=(--cmake-arg -DCHONK_SM120A_MXFP4_TC=ON)
+            fi
           else
             args+=(--vulkan)
           fi
@@ -329,11 +355,22 @@ jobs:
         shell: cmd
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          set "EXTRA_V2_ARGS="
+          if "${{ needs.resolve-config.outputs.use_v2_0 }}"=="true" (
+            set "EXTRA_V2_ARGS=-DLLAMA_BUILD_COMMIT=%CHONK_ENGINE_COMMIT%"
+          )
           if "${{ matrix.backend }}"=="cuda" (
+            set "EXTRA_CUDA_V2="
+            if "${{ needs.resolve-config.outputs.use_v2_0 }}"=="true" (
+              set "EXTRA_CUDA_V2=-DCHONK_SM120A_MXFP4_TC=ON"
+            )
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
+              %EXTRA_V2_ARGS% ^
+              %EXTRA_CUDA_V2% ^
               -DLLAMA_CURL=OFF ^
               -DLLAMA_OPENSSL=OFF ^
               -DLLAMA_BUILD_TESTS=OFF ^
+              -DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON ^
               -DGGML_NATIVE=OFF ^
               -DGGML_SSE42=ON ^
               -DGGML_AVX=ON ^
@@ -346,9 +383,11 @@ jobs:
               -DGGML_AVX512_BF16=OFF ^
               -DGGML_CUDA=ON ^
               "-DCMAKE_CUDA_ARCHITECTURES=%CUDA_ARCHS%" ^
+              "-DCMAKE_CUDA_FLAGS=--threads 0" ^
               "-DGGML_CUDA_FA_QUANTS=${{ needs.resolve-config.outputs.cuda_fa_quants }}" || exit /b 1
           ) else (
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
+              %EXTRA_V2_ARGS% ^
               -DLLAMA_CURL=OFF ^
               -DLLAMA_OPENSSL=OFF ^
               -DLLAMA_BUILD_TESTS=OFF ^
@@ -404,6 +443,8 @@ jobs:
           fi
 
           cp chonk_launch.py "${STAGE}/chonk_launch.py"
+          cp LICENSE "${STAGE}/LICENSE"
+          cp llama_src/LICENSE "${STAGE}/LICENSE-llama.cpp.txt"
           cp scripts/run_chonk.sh "${STAGE}/scripts/run_chonk.sh"
           chmod +x "${STAGE}/scripts/run_chonk.sh"
 
@@ -427,6 +468,8 @@ jobs:
           backend=${{ matrix.backend }}
           cpu_isa=x86-64-avx2-fma
           llama_cpp_base=${LLAMA_CPP_BASE_SHA}
+          engine_commit=${CHONK_ENGINE_COMMIT}
+          use_v2_0_engine=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
           apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
           cuda_archs=${CUDA_ARCHS}
@@ -489,6 +532,8 @@ jobs:
           }
 
           Copy-Item "chonk_launch.py" (Join-Path $stage "chonk_launch.py") -Force
+          Copy-Item "LICENSE" (Join-Path $stage "LICENSE") -Force
+          Copy-Item "llama_src\LICENSE" (Join-Path $stage "LICENSE-llama.cpp.txt") -Force
           python scripts/verify_windows_bundle_dlls.py "$stage" --backend "${{ matrix.backend }}"
           if ($LASTEXITCODE -ne 0) { throw "Windows bundle dependency check failed" }
 
@@ -499,6 +544,8 @@ jobs:
           backend=${{ matrix.backend }}
           cpu_isa=x86-64-avx2-fma
           llama_cpp_base=$env:LLAMA_CPP_BASE_SHA
+          engine_commit=$env:CHONK_ENGINE_COMMIT
+          use_v2_0_engine=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
           apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
           cuda_archs=$env:CUDA_ARCHS

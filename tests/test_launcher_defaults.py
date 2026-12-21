@@ -208,7 +208,8 @@ def test_posix_print_cmd_round_trips(plan: cl.LaunchPlan) -> None:
     # every flag line starts with the flag
     for line in lines[len(plan.env) + 1:]:
         assert line.startswith("  -")
-    assert "  -m " in text and "  --no-warmup \\" in text
+    assert "  -m " in text and "  --temp 0 \\" in text
+    assert "--no-warmup" not in plan.cmd
 
     tokens = shlex.split(text.replace(" \\\n", " "))
     n_env = len(plan.env)
@@ -274,6 +275,8 @@ def test_disk_stream_maps_experts_and_enables_read_hints() -> None:
     assert "LLAMA_MOE_CACHE_WILLNEED" not in default.env
     assert stream.cmd[stream.cmd.index("-lm") + 1] == "mmap"
     assert stream.env["LLAMA_MOE_CACHE_WILLNEED"] == "1"
+    assert default.env["LLAMA_MOE_CACHE_EVICT_POLICY"] == "wtinylfu"
+    assert stream.env["LLAMA_MOE_CACHE_EVICT_POLICY"] == "class_lru"
 
 
 def test_pin_experts_maps_the_model_and_pins_the_experts() -> None:
@@ -303,3 +306,236 @@ def test_disk_stream_warns_about_a_draft_model() -> None:
 
     assert any("draft model" in w for w in cl.collect_launch_warnings(with_draft, model=kw["model"]))
     assert not any("draft model" in w for w in cl.collect_launch_warnings(without_draft, model=kw["model"]))
+
+
+# ---------------------------------------------------------------------------
+# v2.0 flags: opt-in --ludicrous and multi-user -np 8 / 16 / 32 serving
+# ---------------------------------------------------------------------------
+
+def test_ludicrous_is_opt_in_and_cuda_only() -> None:
+    base = dict(bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"), os_override="linux", vram_gib=24, threads=12)
+    default_plan = cl.create_launch_plan(**base)
+    assert "--ludicrous" not in default_plan.cmd
+
+    lud_plan = cl.create_launch_plan(**base, ludicrous=True)
+    assert "--ludicrous" in lud_plan.cmd
+    assert cl.parse_args(["-m", "/m/x.gguf", "--ludicrous"]).ludicrous is True
+    assert cl.parse_args(["-m", "/m/x.gguf"]).ludicrous is False
+
+    # Round-trip formatted command on both Linux and Windows
+    posix_text = cl.format_shell_command(lud_plan)
+    assert "--ludicrous" in shlex.split(posix_text.replace(" \\\n", " "))
+
+    win_lud = cl.create_launch_plan(
+        bin_dir=Path(r"C:\chonk\bin"), model=Path(r"D:\m\NemoChonk.gguf"),
+        os_override="windows", vram_gib=24, threads=12, ludicrous=True,
+    )
+    assert "--ludicrous" in win_lud.cmd
+
+    # Vulkan and 96GB resident VRAM must fail closed on --ludicrous
+    with pytest.raises(cl.LaunchConfigError, match="ludicrous"):
+        cl.create_launch_plan(bin_dir=Path("/b"), model=Path("/m/x.gguf"), backend="vulkan", os_override="linux", vram_gib=12, ludicrous=True)
+    with pytest.raises(cl.LaunchConfigError, match="ludicrous"):
+        cl.create_launch_plan(bin_dir=Path("/b"), model=Path("/m/x.gguf"), os_override="linux", vram_tier="96GB", ludicrous=True)
+
+
+@pytest.mark.parametrize("np_val", [8, 16, 32])
+def test_multiuser_np_8_16_32_profiles(np_val: int) -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"),
+        os_override="linux", vram_gib=24, n_parallel=np_val, threads=12,
+    )
+    assert plan.profile.default_n_parallel == np_val
+    assert plan.profile.max_in_graph == 32
+    assert plan.env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] == "32"
+    assert plan.env["LLAMA_CHONK_MULTI_SLOT"] == "1"
+    assert plan.cmd[plan.cmd.index("-np") + 1] == str(np_val)
+    ctx_val = int(plan.cmd[plan.cmd.index("-c") + 1])
+    assert ctx_val >= np_val * 512
+
+
+@pytest.mark.parametrize("bad_np", [0, -1, 33, 64])
+def test_multiuser_rejects_out_of_range_np(bad_np: int) -> None:
+    with pytest.raises(cl.LaunchConfigError, match="1..32"):
+        cl.create_launch_plan(
+            bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"),
+            os_override="linux", vram_gib=24, n_parallel=bad_np, threads=12,
+        )
+
+
+# ---------------------------------------------------------------------------
+# v2.0.0 verified benchmark stack (2f2ac13): CUDA NemoChonk single & multi-user
+# ---------------------------------------------------------------------------
+
+EXPECTED_NEMOCHONK_V2_ENV = {
+    "LLAMA_NEMOCHONK_GDP3": "compact",
+    "LLAMA_CHONK_MEGAFUSE": "1",
+    "LLAMA_CHONK_WIDE_MXFP4": "1",
+    "LLAMA_CHONK_FILL_OPT": "1",
+    "LLAMA_CHONK_FILL_PRIO": "1",
+    "LLAMA_MOE_CACHE_EVICT_POLICY": "wtinylfu",
+    "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
+    "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
+    "LLAMA_MOE_CACHE_SPLIT_JOIN": "0",
+    "LLAMA_MOE_CACHE_FILL_CTAS": "4",
+    "LLAMA_MOE_CACHE_MAX_IN_GRAPH": "32",
+    "LLAMA_CHONK_ROLLBACK_STRIDE": "16",
+    "CHONK_DSA_RADIX_TOPK": "1",
+    "CHONK_SM120_MXFP4_W4A4": "0",
+    "CHONK_PP_LAYER_MAJOR": "0",
+    "CHONK_SM120A_MXFP4_TC": "0",
+}
+
+EXPECTED_NEMOCHONK_WIDE_SPEC_ENV = {
+    "LLAMA_SPEC_WIDE_VERIFY": "1",
+    "LLAMA_SPEC_NGRAM_EXACT": "1",
+    "LLAMA_SPEC_NGRAM_SCOPE": "session",
+    "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
+    "LLAMA_SPEC_MTP_BUCKETS": "1,2",
+}
+
+
+@pytest.mark.parametrize("os_name,vram_gib", [("linux", 24), ("windows", 24), ("linux", 32)])
+def test_nemochonk_cuda_single_user_emits_v2_benchmark_stack(os_name: str, vram_gib: int) -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        os_override=os_name,
+        vram_gib=vram_gib,
+        threads=12,
+        dry_run=True,
+    )
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert plan.env.get(k) == v, f"missing/wrong env {k}: got {plan.env.get(k)!r}, expected {v!r}"
+    for k, v in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV.items():
+        assert plan.env.get(k) == v, f"missing/wrong wide-spec env {k}: got {plan.env.get(k)!r}, expected {v!r}"
+
+    assert plan.cmd[plan.cmd.index("--spec-type") + 1] == "ngram-mod,draft-mtp"
+    assert plan.cmd[plan.cmd.index("--spec-rs-seq-max") + 1] == "31"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-max") + 1] == "31"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-min") + 1] == "2"
+    assert plan.cmd[plan.cmd.index("--spec-ngram-mod-n-match") + 1] == "12"
+    if os_name == "windows" and vram_gib == 24:
+        assert plan.profile.fitt_mib >= 3584
+
+
+def test_nemochonk_cuda_no_draft_keeps_v2_env_without_wide_spec() -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert plan.env.get(k) == v
+    for k in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV:
+        assert k not in plan.env
+    assert "--spec-type" not in plan.cmd
+    assert "--spec-rs-seq-max" not in plan.cmd
+
+
+@pytest.mark.parametrize("np_val", [8, 16, 32])
+def test_nemochonk_cuda_multiuser_omits_rs_seq_max_31_bloat(np_val: int) -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        n_parallel=np_val,
+        threads=12,
+        dry_run=True,
+    )
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert plan.env.get(k) == v
+    for k in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV:
+        assert k not in plan.env
+    assert plan.cmd[plan.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in plan.cmd
+    assert "--spec-ngram-mod-n-max" not in plan.cmd
+    assert plan.env["LLAMA_CHONK_MULTI_SLOT"] == "1"
+
+
+def test_vulkan_and_non_nemochonk_keep_safety_invariants() -> None:
+    vk = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q4_K_M.gguf"),
+        draft=Path("/m/mtp.gguf"),
+        backend="vulkan",
+        os_override="linux",
+        vram_gib=12,
+        threads=12,
+        dry_run=True,
+    )
+    assert vk.env["LLAMA_NEMOCHONK_GDP3"] == "0"
+    assert "LLAMA_CHONK_MEGAFUSE" not in vk.env
+    assert "LLAMA_SPEC_WIDE_VERIFY" not in vk.env
+    assert vk.cmd[vk.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in vk.cmd
+
+    qwen = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/Qwen4-35B-A3B-UD-IQ4_XS.gguf"),
+        draft=Path("/m/dflash2.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    assert "LLAMA_CHONK_MEGAFUSE" not in qwen.env
+    assert "LLAMA_SPEC_WIDE_VERIFY" not in qwen.env
+    assert qwen.cmd[qwen.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in qwen.cmd
+
+
+def test_nemochonk_wide_ngram_spec_gated_on_greedy_temp_zero() -> None:
+    common = dict(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        os_override="linux",
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    greedy = cl.create_launch_plan(**common, temp=0.0)
+    assert greedy.cmd[greedy.cmd.index("--spec-type") + 1] == "ngram-mod,draft-mtp"
+    assert greedy.cmd[greedy.cmd.index("--spec-rs-seq-max") + 1] == "31"
+    for k, v in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV.items():
+        assert greedy.env.get(k) == v
+
+    sampled = cl.create_launch_plan(**common, temp=0.7)
+    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+        assert sampled.env.get(k) == v
+    for k in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV:
+        assert k not in sampled.env
+    assert sampled.env["LLAMA_TARGET_GREEDY_ARGMAX"] == "0"
+    assert sampled.cmd[sampled.cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--spec-rs-seq-max" not in sampled.cmd
+    assert "--spec-ngram-mod-n-max" not in sampled.cmd
+
+
+def test_warmup_enabled_by_default_and_no_warmup_opt_out() -> None:
+    common = dict(
+        bin_dir=Path("/opt/chonk/bin"),
+        model=Path("/m/NemoChonk-Nano-95B-Q8_0-MXFP4.gguf"),
+        draft=Path("/m/mtp-NemoChonk-Nano.gguf"),
+        vram_gib=24,
+        threads=12,
+        dry_run=True,
+    )
+    for os_name in ("linux", "windows"):
+        default_plan = cl.create_launch_plan(**common, os_override=os_name)
+        assert "--no-warmup" not in default_plan.cmd
+
+        opt_out_plan = cl.create_launch_plan(**common, os_override=os_name, no_warmup=True)
+        assert "--no-warmup" in opt_out_plan.cmd
+
+    assert cl.parse_args(["-m", "/m/x.gguf"]).no_warmup is False
+    assert cl.parse_args(["-m", "/m/x.gguf", "--no-warmup"]).no_warmup is True
+
+    posix_opt_out = cl.create_launch_plan(**common, os_override="linux", no_warmup=True)
+    assert "--no-warmup" in shlex.split(cl.format_shell_command(posix_opt_out).replace(" \\\n", " "))

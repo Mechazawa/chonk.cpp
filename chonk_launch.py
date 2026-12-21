@@ -686,13 +686,14 @@ def select_tier_profile(
 
     cfg = tier_table[tier]
     eff_np = cfg["np"] if n_parallel is None else int(n_parallel)
-    if eff_np < 1 or eff_np > 8:
-        raise LaunchConfigError(f"--n-parallel must be in 1..8, got {eff_np}")
+    if eff_np < 1 or eff_np > 32:
+        raise LaunchConfigError(f"--n-parallel must be in 1..32, got {eff_np}")
 
-    # Expand in-graph MoE lookup ceiling for multi-user (-np 2..8) or high-VRAM tiers.
+    # Expand in-graph MoE lookup ceiling for multi-user (-np 2..32) or high-VRAM tiers.
     max_in_graph = cfg["max_in_graph"]
     if eff_np > 1:
         max_in_graph = 32
+    default_ctx = max(int(cfg["ctx"]), eff_np * 512)
 
     resident = bool(cfg["resident"])
     use_cmoe = not resident
@@ -707,7 +708,7 @@ def select_tier_profile(
         resident_vram=resident,
         use_cmoe=use_cmoe,
         use_moe_cache_fit=use_moe_cache_fit,
-        default_ctx=cfg["ctx"],
+        default_ctx=default_ctx,
         default_batch=cfg["batch"],
         default_ubatch=cfg["ubatch"],
         default_n_parallel=eff_np,
@@ -751,6 +752,7 @@ def build_launch_env(
     *,
     model_family: str,
     gpu_index: int | None = 0,
+    has_draft: bool = False,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     disk_stream: bool = False,
@@ -784,21 +786,51 @@ def build_launch_env(
     if gpu_index is not None:
         env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
 
-    if model_family == "nemochonk":
-        env["LLAMA_NEMOCHONK_GDP3"] = "compact"
-
-    if disk_stream:
-        env["LLAMA_MOE_CACHE_WILLNEED"] = "1"
-    if pin_experts:
-        env["LLAMA_MOE_PIN_EXPERTS"] = "1"
-
     if profile.use_moe_cache_fit:
         env["LLAMA_MOE_CACHE_FILL_CTAS"] = str(profile.fill_ctas)
         env["LLAMA_MOE_CACHE_BORROW"] = str(profile.moe_cache_borrow)
         env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] = str(profile.max_in_graph)
+        if profile.default_n_parallel >= 8:
+            env["LLAMA_CHONK_MULTI_SLOT"] = "1"
         if profile.selective_prefill_stream:
             env["LLAMA_MOE_PREFILL_STREAM"] = "1"
             env["LLAMA_MOE_PREFILL_STREAM_SELECTIVE"] = "1"
+
+    if model_family == "nemochonk":
+        # Verified v2.0.0 (2f2ac13) CUDA NemoChonk runtime stack.
+        env.update({
+            "LLAMA_NEMOCHONK_GDP3": "compact",
+            "LLAMA_CHONK_MEGAFUSE": "1",
+            "LLAMA_CHONK_WIDE_MXFP4": "1",
+            "LLAMA_CHONK_FILL_OPT": "1",
+            "LLAMA_CHONK_FILL_PRIO": "1",
+            "LLAMA_MOE_CACHE_EVICT_POLICY": "wtinylfu",
+            "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
+            "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
+            "LLAMA_MOE_CACHE_FILL_CTAS": "4",
+            "LLAMA_MOE_CACHE_MAX_IN_GRAPH": "32",
+            "LLAMA_CHONK_ROLLBACK_STRIDE": "16",
+            "CHONK_DSA_RADIX_TOPK": "1",
+            "CHONK_SM120_MXFP4_W4A4": "0",
+            "CHONK_PP_LAYER_MAJOR": "0",
+            "CHONK_SM120A_MXFP4_TC": "0",
+        })
+        if profile.default_n_parallel == 1 and has_draft and temp == 0:
+            env.update({
+                "LLAMA_SPEC_WIDE_VERIFY": "1",
+                "LLAMA_SPEC_NGRAM_EXACT": "1",
+                "LLAMA_SPEC_NGRAM_SCOPE": "session",
+                "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
+                "LLAMA_SPEC_MTP_BUCKETS": "1,2",
+            })
+
+    if disk_stream:
+        env["LLAMA_MOE_CACHE_WILLNEED"] = "1"
+        # The MoE cache holds under a tenth of the experts in this mode. Measured on the 95B model with a 4.0 GiB
+        # cache: class_lru hits 63%, wtinylfu 46%.
+        env["LLAMA_MOE_CACHE_EVICT_POLICY"] = "class_lru"
+    if pin_experts:
+        env["LLAMA_MOE_PIN_EXPERTS"] = "1"
 
     return env
 
@@ -828,12 +860,16 @@ def build_server_cmd(
     cache_mib: int = 0,
     jinja: bool = False,
     map_model: bool = False,
+    ludicrous: bool = False,
+    no_warmup: bool = False,
     temp: float = 0.0,
 ) -> list[str]:
     if not math.isfinite(temp) or temp < 0:
         raise LaunchConfigError("--temp must be finite and non-negative")
     if no_mmproj_offload and mmproj is None:
         raise LaunchConfigError("--no-mmproj-offload requires --mmproj")
+    if ludicrous and (profile.backend != "cuda" or profile.resident_vram):
+        raise LaunchConfigError("--ludicrous requires CUDA with the in-graph MoE cache (not Vulkan or 96GB resident VRAM)")
     if ubatch is not None and int(ubatch) <= 0:
         raise LaunchConfigError(f"--ubatch must be > 0, got {ubatch}")
     if threads is None:
@@ -867,10 +903,11 @@ def build_server_cmd(
         "-t", str(threads),
         "-tb", str(threads),
         "--cache-ram", str(profile.cache_ram_mib),
-        "--no-warmup",
         "--temp", "0" if temp == 0 else str(temp),
         "--seed", "35028",
     ]
+    if no_warmup:
+        cmd.append("--no-warmup")
 
     if profile.backend == "vulkan":
         cmd.extend(["-ot", build_vulkan_ot_pattern(profile.vulkan_gpu_moe_layers)])
@@ -886,13 +923,27 @@ def build_server_cmd(
     if jinja:
         cmd.append("--jinja")
 
+    if ludicrous:
+        cmd.append("--ludicrous")
+
     if mmproj is not None:
         cmd.extend(["--mmproj", _target_path(mmproj, profile.os_name)])
         if no_mmproj_offload:
             cmd.append("--no-mmproj-offload")
 
     if draft is not None:
-        spec_type = "draft-simple" if model_family == "mixtral" else "draft-mtp"
+        use_nemochonk_wide_spec = (
+            profile.backend == "cuda"
+            and model_family == "nemochonk"
+            and profile.default_n_parallel == 1
+            and temp == 0
+        )
+        if use_nemochonk_wide_spec:
+            spec_type = "ngram-mod,draft-mtp"
+        elif model_family == "mixtral":
+            spec_type = "draft-simple"
+        else:
+            spec_type = "draft-mtp"
         cmd.extend([
             "--spec-type", spec_type,
             "--spec-draft-model", _target_path(draft, profile.os_name),
@@ -901,6 +952,13 @@ def build_server_cmd(
             "--spec-draft-ngl", "all",
             "--spec-draft-n-ubatch", str(profile.draft_ubatch),
         ])
+        if use_nemochonk_wide_spec:
+            cmd.extend([
+                "--spec-rs-seq-max", "31",
+                "--spec-ngram-mod-n-max", "31",
+                "--spec-ngram-mod-n-min", "2",
+                "--spec-ngram-mod-n-match", "12",
+            ])
 
     return cmd
 
@@ -943,12 +1001,19 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
             raise LaunchConfigError("Vulkan backend requires LLAMA_NEMOCHONK_GDP3=0")
         if "-cmoe" in plan.cmd or "--moe-cache-fit" in plan.cmd:
             raise LaunchConfigError("Vulkan backend must use static -ot, not CUDA -cmoe/--moe-cache-fit")
+        if "--ludicrous" in plan.cmd:
+            raise LaunchConfigError("Vulkan backend does not support --ludicrous CUDA cold-tail pruning")
+
+    if plan.profile.default_n_parallel > 1 and "--spec-rs-seq-max" in plan.cmd:
+        raise LaunchConfigError("multi-user (-np > 1) must not emit --spec-rs-seq-max wide RS snapshot bloat")
 
     if plan.profile.resident_vram:
         if "-cmoe" in plan.cmd:
             raise LaunchConfigError("96GB resident-VRAM mode must omit -cmoe")
         if "--moe-cache-fit" in plan.cmd:
             raise LaunchConfigError("96GB resident-VRAM mode must omit --moe-cache-fit")
+        if "--ludicrous" in plan.cmd:
+            raise LaunchConfigError("96GB resident-VRAM mode has no cold MoE misses for --ludicrous")
 
 
 def create_launch_plan(
@@ -977,6 +1042,8 @@ def create_launch_plan(
     experimental_sniper: bool = False,
     disk_stream: bool = False,
     pin_experts: bool = False,
+    ludicrous: bool = False,
+    no_warmup: bool = False,
     jinja: bool = False,
     temp: float = 0.0,
     host: str = "127.0.0.1",
@@ -1015,6 +1082,7 @@ def create_launch_plan(
         profile,
         model_family=eff_family,
         gpu_index=gpu_index,
+        has_draft=draft is not None,
         experimental_prefetch=experimental_prefetch,
         experimental_sniper=experimental_sniper,
         disk_stream=disk_stream,
@@ -1038,6 +1106,8 @@ def create_launch_plan(
         cache_mib=cache_mib,
         jinja=jinja,
         map_model=disk_stream or pin_experts,
+        ludicrous=ludicrous,
+        no_warmup=no_warmup,
         temp=temp,
     )
     rejected_off = {k: "OFF" for k in (*REJECTED_ENV_VARS, *REJECTED_CLI_FLAGS)}
@@ -1325,7 +1395,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--vram-gib", type=float, default=None, help="Override detected GPU VRAM in GiB")
     p.add_argument("--vram-tier", default="auto", help="Override VRAM tier (auto|12GB|16GB|24GB|32GB|48GB|96GB)")
     p.add_argument("--gpu-index", type=int, default=None, help="GPU device index for nvidia-smi / CUDA_VISIBLE_DEVICES (preserves ambient CUDA_VISIBLE_DEVICES when omitted)")
-    p.add_argument("-np", "--n-parallel", type=int, default=None, help="Concurrent slots (1..8; defaults to 8 on 96GB)")
+    p.add_argument(
+        "-np", "--n-parallel", type=int, default=None,
+        help=(
+            "Concurrent slots (1..32; defaults to 8 on 96GB). At -np 8, 16, or 32, "
+            "chonk.cpp v2.0 auto-clamps RS snapshots (W=2 at -np 8, W=1 at -np 16/32) "
+            "and coalesces MoE decode waves into one in-graph H2D union"
+        ),
+    )
     p.add_argument("-c", "--ctx", type=int, default=None, help="Context size override")
     p.add_argument("-ub", "--ubatch", type=int, default=None, help="Physical micro-batch size override (-ub)")
     p.add_argument(
@@ -1371,7 +1448,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "(needs patches/chonk-low-ram.patch)"
         ),
     )
+    p.add_argument(
+        "--ludicrous",
+        action="store_true",
+        help=(
+            "Opt in to experimental cache-aware cold-tail expert pruning "
+            "(drops cold PCIe misses below 8%% of selected router weight; default off, KLD-gated <= 0.010)"
+        ),
+    )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
+    p.add_argument(
+        "--no-warmup",
+        action="store_true",
+        help="Skip llama-server startup warmup (default: warmup enabled for faster first-pass decode)",
+    )
     p.add_argument("--host", default="127.0.0.1", help="Server bind host")
     p.add_argument("--port", type=int, default=8080, help="Server listen port")
     p.add_argument("--temp", "--temperature", type=float, default=0.0,
@@ -1415,6 +1505,8 @@ def main(argv: list[str] | None = None) -> int:
             experimental_sniper=args.experimental_sniper,
             disk_stream=args.disk_stream,
             pin_experts=args.pin_experts,
+            ludicrous=args.ludicrous,
+            no_warmup=args.no_warmup,
             jinja=args.jinja,
             temp=args.temp,
             host=args.host,

@@ -20,10 +20,12 @@ ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 LLAMA_CPP_REPO="${LLAMA_CPP_REPO:-https://github.com/ggml-org/llama.cpp.git}"
 LLAMA_CPP_BASE_SHA="${LLAMA_CPP_BASE_SHA:-80ca635e13fe0baadbb82861e5937b0400ce7ba2}"
+CHONK_ENGINE_COMMIT="${CHONK_ENGINE_COMMIT:-2f2ac13f27b785c79689b4f5bd628d173b51230e}"
 V1_PATCH="${ROOT_DIR}/release_bundle/chonk-v1.1.patch"
 V2_PATCH="${ROOT_DIR}/patches/chonk-v2-broadening.patch"
 V2_SNIPER_PATCH="${ROOT_DIR}/patches/chonk-v2-sniper-strikes.patch"
 LOW_RAM_PATCH="${ROOT_DIR}/patches/chonk-low-ram.patch"
+V2_0_PATCH="${ROOT_DIR}/patches/chonk-v2.0.patch"
 
 SRC_DIR="${ROOT_DIR}/llama_src"
 BUILD_DIR=""
@@ -36,6 +38,7 @@ USE_VULKAN=0
 PORTABLE=0
 APPLY_V2=0
 APPLY_LOW_RAM=0
+APPLY_V2_0=0
 FETCH=1
 DRY_RUN=0
 BUNDLE_CUDA_LIBS=0
@@ -50,7 +53,8 @@ Options:
   --cuda-archs ARCHS   auto (default, from nvidia-smi), all, native, or a CMake list like "86;89"
   --build-type TYPE    CMake build type (default: Release)
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
-  --low-ram            Also apply patches/chonk-low-ram.patch (implies --v1.2), for hosts with less RAM
+  --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 2f2ac13) directly onto pinned base
+  --low-ram            Also apply patches/chonk-low-ram.patch (implies --v2.0), for hosts with less RAM
                        than the model: used by chonk_launch.py --pin-experts and --disk-stream
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
@@ -82,7 +86,8 @@ while [[ $# -gt 0 ]]; do
     --build-type) BUILD_TYPE="$2"; shift 2 ;;
     -j|--jobs) JOBS="$2"; shift 2 ;;
     --v1.2|--v2) APPLY_V2=1; shift ;;
-    --low-ram) APPLY_V2=1; APPLY_LOW_RAM=1; shift ;;
+    --low-ram) APPLY_V2_0=1; APPLY_LOW_RAM=1; shift ;;
+    --v2.0) APPLY_V2_0=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
     --portable) PORTABLE=1; shift ;;
@@ -98,6 +103,41 @@ while [[ $# -gt 0 ]]; do
 done
 
 BUILD_DIR="${BUILD_DIR:-${SRC_DIR}/build}"
+
+# A native build tunes ggml-cpu for this host. If this CPU has GFNI, AVX-512,
+# AVX-VNNI or AMX, those instructions can be baked into libggml-cpu.so and the
+# binaries will SIGILL on machines without them (issue #6: the v1.2.0 Linux
+# prebuilt crashed exactly this way on a GFNI-less Xeon). Warn loudly unless
+# the caller asked for the portable baseline, directly or via --cmake-arg.
+warn_if_native_build() {
+  if [[ "${PORTABLE}" -eq 1 ]]; then
+    return 0
+  fi
+  local arg
+  for arg in "${EXTRA_CMAKE_ARGS[@]}"; do
+    if [[ "${arg}" == "-DGGML_NATIVE=OFF" ]]; then
+      return 0
+    fi
+  done
+  local host_isa=""
+  if [[ -r /proc/cpuinfo ]]; then
+    local flags
+    flags="$(grep -m1 '^flags' /proc/cpuinfo || true)"
+    local flag
+    for flag in gfni avx512f avx_vnni amx_tile; do
+      if [[ " ${flags} " == *" ${flag} "* ]]; then
+        host_isa="${host_isa} ${flag}"
+      fi
+    done
+  fi
+  echo "warning: native CPU build (no --portable): ggml-cpu will be tuned for this host" >&2
+  if [[ -n "${host_isa}" ]]; then
+    echo "warning: this CPU advertises${host_isa}; instructions from those ISAs may be" >&2
+    echo "warning: baked into libggml-cpu.so and SIGILL on machines without them (issue #6)." >&2
+  fi
+  echo "warning: pass --portable for a redistributable AVX2/FMA-baseline build." >&2
+}
+warn_if_native_build
 
 run() {
   if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -180,9 +220,17 @@ prepare_source() {
     fi
   fi
 
-  # The low-RAM patch changes lines of the earlier patches, so it is the only one that reverse-applies when it is present.
+  # The low-RAM patch changes lines of the v2.0 patch, so it is the only one that reverse-applies when it is present.
   if [[ "${APPLY_LOW_RAM}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${LOW_RAM_PATCH}" >/dev/null 2>&1; then
-    echo "Already applied: $(basename -- "${V1_PATCH}") + $(basename -- "${V2_PATCH}") + $(basename -- "${V2_SNIPER_PATCH}") + $(basename -- "${LOW_RAM_PATCH}")"
+    echo "Already applied: $(basename -- "${V2_0_PATCH}") + $(basename -- "${LOW_RAM_PATCH}")"
+    return 0
+  fi
+
+  if [[ "${APPLY_V2_0}" -eq 1 ]]; then
+    apply_patch "${V2_0_PATCH}" nowarn
+    if [[ "${APPLY_LOW_RAM}" -eq 1 ]]; then
+      apply_patch "${LOW_RAM_PATCH}" error
+    fi
     return 0
   fi
 
@@ -197,9 +245,6 @@ prepare_source() {
       apply_patch "${V2_PATCH}" error
       apply_patch "${V2_SNIPER_PATCH}" error
     fi
-  fi
-  if [[ "${APPLY_LOW_RAM}" -eq 1 ]]; then
-    apply_patch "${LOW_RAM_PATCH}" error
   fi
 }
 
@@ -234,6 +279,10 @@ if [[ "${PORTABLE}" -eq 1 ]]; then
   )
 fi
 
+if [[ "${APPLY_V2_0}" -eq 1 ]]; then
+  CMAKE_ARGS+=("-DLLAMA_BUILD_COMMIT=${CHONK_ENGINE_COMMIT}")
+fi
+
 if [[ "${USE_VULKAN}" -eq 1 ]]; then
   CMAKE_ARGS+=("-DGGML_VULKAN=ON" "-DGGML_CUDA=OFF")
 else
@@ -244,6 +293,15 @@ else
     "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}"
     "-DGGML_CUDA_FA_QUANTS=${CUDA_FA_QUANTS:-all}"
   )
+  if [[ "${APPLY_V2_0}" -eq 1 ]]; then
+    CMAKE_ARGS+=(
+      "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON"
+      "-DCMAKE_CUDA_FLAGS=--threads 0"
+    )
+    if [[ ";${CUDA_ARCHS};" == *";120a-real;"* && ";${CUDA_ARCHS};" != *";120;"* ]]; then
+      CMAKE_ARGS+=("-DCHONK_SM120A_MXFP4_TC=ON")
+    fi
+  fi
   # Without an NVIDIA driver (containers, CI) only the toolkit's libcuda.so stub exists,
   # so linking executables against libggml-cuda.so fails on its libcuda.so.1 symbols.
   # Defer those to runtime, same as llama.cpp's own CUDA container build.

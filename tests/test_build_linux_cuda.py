@@ -125,9 +125,9 @@ def test_v1_patch_applied_and_v2_only_with_flag(tmp_path: Path) -> None:
 
     stream = _cmd_lines(_ok(_run(tmp_path, "--low-ram", gpu_caps=["8.6"])))
     applies = [line for line in stream if " apply " in line]
-    assert len(applies) == 4
-    assert applies[2].endswith("patches/chonk-v2-sniper-strikes.patch")
-    assert applies[3].endswith("patches/chonk-low-ram.patch")
+    assert len(applies) == 2
+    assert applies[0].endswith("patches/chonk-v2.0.patch")
+    assert applies[1].endswith("patches/chonk-low-ram.patch")
 
 
 def test_step_order_fetch_patch_configure_build(tmp_path: Path) -> None:
@@ -308,3 +308,41 @@ def test_portable_flag_disables_native_and_locks_avx2_baseline(tmp_path: Path) -
     workflow = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
     assert "--portable" in workflow
     assert "scripts/verify_linux_bundle_isa.py" in workflow
+
+
+def test_native_build_warns_about_host_isa_sigill_risk(tmp_path: Path) -> None:
+    # Regression guard for issue #6: a native build on a GFNI/AVX-512 host
+    # bakes those instructions into libggml-cpu.so, which then SIGILLs on
+    # machines without them. The script must say so before building.
+    native = _run(tmp_path, gpu_caps=["8.6"])
+    assert native.returncode == 0, native.stderr
+    assert "warning: native CPU build (no --portable)" in native.stderr
+    assert "pass --portable" in native.stderr
+
+    portable = _run(tmp_path, "--portable", gpu_caps=["8.6"])
+    assert portable.returncode == 0, portable.stderr
+    assert "warning: native CPU build" not in portable.stderr
+
+    # An explicit -DGGML_NATIVE=OFF via --cmake-arg is the same opt-out.
+    explicit = _run(tmp_path, "--cmake-arg", "-DGGML_NATIVE=OFF", gpu_caps=["8.6"])
+    assert explicit.returncode == 0, explicit.stderr
+    assert "warning: native CPU build" not in explicit.stderr
+
+
+def test_v2_0_flag_applies_consolidated_patch_and_enables_cuda_v2_flags(tmp_path: Path) -> None:
+    lines = _ok(_run(tmp_path, "--v2.0", "--portable", "--cuda-archs", "all", gpu_caps=["8.6"]))
+    cmds = _cmd_lines(lines)
+    applies = [c for c in cmds if " apply " in c]
+    assert len(applies) == 1
+    assert applies[0].endswith("patches/chonk-v2.0.patch")
+
+    cfg = _configure_line(lines)
+    assert "-DLLAMA_BUILD_COMMIT=2f2ac13f27b785c79689b4f5bd628d173b51230e" in cfg
+    assert "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON" in cfg
+    assert "-DCMAKE_CUDA_FLAGS=--threads 0" in cfg
+    assert "-DCHONK_SM120A_MXFP4_TC=ON" in cfg
+
+    # Without 120a-real (e.g. single RTX 3090 sm_86), do not force CHONK_SM120A_MXFP4_TC=ON
+    cfg_3090 = _configure_line(_ok(_run(tmp_path, "--v2.0", "--portable", gpu_caps=["8.6"])))
+    assert "-DLLAMA_BUILD_COMMIT=2f2ac13f27b785c79689b4f5bd628d173b51230e" in cfg_3090
+    assert "-DCHONK_SM120A_MXFP4_TC=ON" not in cfg_3090

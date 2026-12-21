@@ -21,6 +21,7 @@ Options:
 | `--cuda-archs all` | Build the release arch set `75;86;89;120a-real` |
 | `--cuda-archs "86;89"` | Build an explicit CMake arch list |
 | `--v1.2`, `--v2` | Also apply `patches/chonk-v2-broadening.patch` and `patches/chonk-v2-sniper-strikes.patch` |
+| `--low-ram` | Apply `patches/chonk-v2.0.patch` and `patches/chonk-low-ram.patch`, for hosts with less RAM than the model |
 | `--no-fetch` | Build an existing `--src` tree as-is |
 | `--vulkan` | Build the Vulkan backend instead of CUDA |
 | `--bundle-cuda-libs` | Copy cudart, cuBLAS and NCCL next to the binaries, for hosts with only the driver |
@@ -119,6 +120,8 @@ RTX 3060 12 GB, 31 GiB RAM, i9-10900KF, NVMe at 3.4 GB/s, 8K context.
 Notes:
 
 - In disk-stream mode the MoE cache hit rate sets the speed. On the 95B model without a draft it was 62% at 3.4 GiB and 67% at 4.6 GiB. With MTP-2 and 2.0 GiB it was 43%.
+- The launcher sets `LLAMA_MOE_CACHE_EVICT_POLICY=class_lru` in disk-stream mode. On the v2.0 engine with a 4.0 GiB cache the hit rate was 63% with `class_lru` and `class_lru_mult`, 62% with `s3fifo`, and 46% with `wtinylfu`.
+- The measurements in the table are from the v1.2 engine. On the v2.0 engine the same host gave 9.7 to 12.5 tok/s in disk-stream mode with a 4.0 GiB cache. A 4.6 GiB cache does not load there with a 32K context.
 - Leave VRAM for the desktop. A 4.6 GiB cache left under 400 MiB free on the 12 GB card, and a browser could not draw its windows.
 - `--moe-cache-fit` can report "no room" on a 12 GB card when the desktop holds VRAM. Pass `--cache-mib`.
 - In disk-stream mode, decode speed follows the disk when the page cache is cold. The same host gave 5.9 tok/s cold with the disk at 870 MB/s.

@@ -1,16 +1,16 @@
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index 7120a11..3afc8c0 100644
+index 74ba4a0..1371a50 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
-@@ -1138,6 +1138,7 @@ struct llama_moe_cache::impl {
-         double ids_ms = 0, stage_ms = 0, drain_ms = 0;
-         bool selective = false, lookahead = false;
+@@ -2066,6 +2066,7 @@ struct llama_moe_cache::impl {
+         double block_ms = 0;
+         bool overlap = false;
      } bulk;
 +    const bool will_need = enabled("LLAMA_MOE_CACHE_WILLNEED");
-     const bool stream_prefill = enabled("LLAMA_MOE_PREFILL_STREAM");
-     const bool stream_selective = stream_prefill && enabled("LLAMA_MOE_PREFILL_STREAM_SELECTIVE");
-     const bool stream_lookahead = stream_selective && enabled_default_true("LLAMA_MOE_PREFILL_STREAM_LOOKAHEAD");
-@@ -2694,6 +2695,26 @@ struct llama_moe_cache::impl {
+     const bool batched_prefill  = std::getenv("LLAMA_CHONK_BATCHED_PREFILL") != nullptr
+         ? enabled("LLAMA_CHONK_BATCHED_PREFILL")
+         : enabled("LLAMA_MOE_PREFILL_STREAM");
+@@ -5044,6 +5045,26 @@ struct llama_moe_cache::impl {
          return n;
      }
  
@@ -37,7 +37,7 @@ index 7120a11..3afc8c0 100644
      bool copy(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph) {
          const auto it = layer_of.find(src);
          if (it == layer_of.end()) {
-@@ -2771,13 +2792,28 @@ struct llama_moe_cache::impl {
+@@ -5161,13 +5182,28 @@ struct llama_moe_cache::impl {
              }
          }
  
@@ -67,7 +67,7 @@ index 7120a11..3afc8c0 100644
              for (size_t i = 0; i < fills.size();) {
                  size_t n = 1;
                  while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
-@@ -4078,14 +4114,18 @@ int64_t llama_moe_cache::copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -7449,14 +7485,18 @@ int64_t llama_moe_cache::copy_experts(ggml_backend_t backend, const ggml_tensor
      return pimpl->copy_experts(backend, w, dst, e, last);
  }
  
@@ -89,10 +89,10 @@ index 7120a11..3afc8c0 100644
      if (!pimpl->uploads.empty()) {
          pimpl->reader->upload(backend, pimpl->uploads);
 diff --git a/src/llama-moe-cache.h b/src/llama-moe-cache.h
-index 916bd84..856c046 100644
+index 4f7e2e0..2f4ff87 100644
 --- a/src/llama-moe-cache.h
 +++ b/src/llama-moe-cache.h
-@@ -101,8 +101,12 @@ public:
+@@ -159,8 +159,12 @@ public:
      int64_t copy_experts(ggml_backend_t backend, const ggml_tensor * w, ggml_tensor * dst, int64_t e, int64_t last);
  
      // for large batches: queue an upload of size bytes at offset of the host experts w to the copy dst of w with direct I/O
@@ -107,10 +107,10 @@ index 916bd84..856c046 100644
      // issue the queued uploads, so that the reads of all of them are pipelined with their uploads
      void flush_uploads(ggml_backend_t backend);
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 6891d49..df0e1f9 100644
+index 432890b..01fca97 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -3609,6 +3609,11 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3771,6 +3771,11 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          st.ids = ids;
      }
  
@@ -122,7 +122,7 @@ index 6891d49..df0e1f9 100644
      // group consecutive experts and copy them together
      for (int64_t first = 0; first < n_expert; ) {
          if (!st.used[first]) {
-@@ -3630,7 +3635,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3792,7 +3797,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
                  continue;
              }
              tr_d2d += (size_t) n * expert_size;
@@ -131,7 +131,7 @@ index 6891d49..df0e1f9 100644
                  ggml_backend_tensor_set_async(backend, dst, (const uint8_t *) src->data + next*expert_size, next*expert_size, (e - next)*expert_size);
              }
              tr_h2d += (size_t) (e - next) * expert_size;
-@@ -3642,7 +3647,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3804,7 +3809,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          const size_t offset  = next*expert_size;
          const size_t padding = last < n_expert - 1 ? std::min<size_t>(expert_size, 512) : 0;
          const size_t size    = (last + 1 - next)*expert_size + padding;

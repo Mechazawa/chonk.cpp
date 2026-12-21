@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a crash, wrong output, install failure or performance regression.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a possible security issue, follow [SECURITY.md](https://github.com/V3sr/chonk.cpp/blob/main/.github/SECURITY.md).
+        Remove credentials, personal paths and private prompts before posting.
+  - type: input
+    id: version
+    attributes:
+      label: Release tag or commit and backend
+      placeholder: "Tag or full SHA, archive filename, CUDA or Vulkan, driver version"
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU model and VRAM
+      placeholder: RTX 3090, 24 GB total, 21 GB free before launch
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: CPU and host RAM
+      description: Include total and available RAM before launch.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and version
+      description: Include the distribution and kernel for Linux, or the build number for Windows.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Model files
+      description: List the target, quantization, draft and projector. Use N/A for installer failures.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      description: Include relevant environment overrides. Replace local paths consistently.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal public input, expected behavior, observed behavior and failure frequency.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Startup log and first error
+      description: Include the cache allocation and first failing line. If startup failed silently, give the exit code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: chonk_doctor output
+      description: Paste the archive check if available. Otherwise include the launcher plan from adding --dry-run --json to your command.
+      render: text
