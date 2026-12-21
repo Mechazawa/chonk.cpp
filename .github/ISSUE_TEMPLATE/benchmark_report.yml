@@ -1,0 +1,89 @@
+name: Benchmark report
+description: Share a reproducible run with per-trial timings and a reference output.
+title: "[Benchmark] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use one GPU and configuration per report. RTX 3060, 4070, 4090 and 5090 runs are welcome.
+        Submit measured results only. Remove private prompts, keys, hostnames and personal paths.
+  - type: input
+    id: build
+    attributes:
+      label: Release tag or full commit SHA
+      description: Include the archive name or build options and any local modifications.
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU, VRAM and power limit
+      description: Include free VRAM at startup and the negotiated PCIe generation and width if available.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: CPU, host RAM, OS, backend and driver
+    validations:
+      required: true
+  - type: textarea
+    id: models
+    attributes:
+      label: Model identities
+      description: Give public revisions, filenames, quantizations and SHA-256 digests for the target and any draft or projector.
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Exact launch and measurement commands
+      description: Include environment overrides, cache budget, context, microbatch, slots, sampler and seed.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Workload and cache state
+      description: Supply public prompts or dataset revision and row IDs in order. State warmups, cache resets, prompt reuse and requested output length.
+    validations:
+      required: true
+  - type: textarea
+    id: trials
+    attributes:
+      label: Per-trial timings
+      description: Paste one row per trial. Keep cold and warm runs separate. Include failed trials.
+      placeholder: |
+        trial,cache_state,input_tokens,cached_tokens,output_tokens,prefill_ms,decode_ms,wall_ms,peak_vram_mib,status
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Measured result and calculation
+      description: Report decode tokens per second, trial count and aggregation method. Label prefill and end-to-end rates separately.
+    validations:
+      required: true
+  - type: textarea
+    id: parity
+    attributes:
+      label: Output comparison
+      description: Identify the reference build, what you hashed and how you serialized it. Give SHA-256 values, matches over attempts and the first difference. Write untested if no comparison ran.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Raw evidence
+      description: Paste sanitized server timings and cache allocation or link a public receipt with the raw logs and reproduction script.
+    validations:
+      required: true
+  - type: checkboxes
+    id: provenance
+    attributes:
+      label: Provenance
+      options:
+        - label: I ran this configuration and included every measured trial.
+          required: true

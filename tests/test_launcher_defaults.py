@@ -263,3 +263,58 @@ def test_windows_print_cmd_round_trips(backend: str, vram: int) -> None:
         assert line.endswith(" `")
     joined = " ".join(line[:-2] if line.endswith(" `") else line for line in cmd_lines)
     assert _ps_split(joined[2:]) == plan.cmd
+
+
+# ---------------------------------------------------------------------------
+# v2.0 flags: opt-in --ludicrous and multi-user -np 8 / 16 / 32 serving
+# ---------------------------------------------------------------------------
+
+def test_ludicrous_is_opt_in_and_cuda_only() -> None:
+    base = dict(bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"), os_override="linux", vram_gib=24, threads=12)
+    default_plan = cl.create_launch_plan(**base)
+    assert "--ludicrous" not in default_plan.cmd
+
+    lud_plan = cl.create_launch_plan(**base, ludicrous=True)
+    assert "--ludicrous" in lud_plan.cmd
+    assert cl.parse_args(["-m", "/m/x.gguf", "--ludicrous"]).ludicrous is True
+    assert cl.parse_args(["-m", "/m/x.gguf"]).ludicrous is False
+
+    # Round-trip formatted command on both Linux and Windows
+    posix_text = cl.format_shell_command(lud_plan)
+    assert "--ludicrous" in shlex.split(posix_text.replace(" \\\n", " "))
+
+    win_lud = cl.create_launch_plan(
+        bin_dir=Path(r"C:\chonk\bin"), model=Path(r"D:\m\NemoChonk.gguf"),
+        os_override="windows", vram_gib=24, threads=12, ludicrous=True,
+    )
+    assert "--ludicrous" in win_lud.cmd
+
+    # Vulkan and 96GB resident VRAM must fail closed on --ludicrous
+    with pytest.raises(cl.LaunchConfigError, match="ludicrous"):
+        cl.create_launch_plan(bin_dir=Path("/b"), model=Path("/m/x.gguf"), backend="vulkan", os_override="linux", vram_gib=12, ludicrous=True)
+    with pytest.raises(cl.LaunchConfigError, match="ludicrous"):
+        cl.create_launch_plan(bin_dir=Path("/b"), model=Path("/m/x.gguf"), os_override="linux", vram_tier="96GB", ludicrous=True)
+
+
+@pytest.mark.parametrize("np_val", [8, 16, 32])
+def test_multiuser_np_8_16_32_profiles(np_val: int) -> None:
+    plan = cl.create_launch_plan(
+        bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"),
+        os_override="linux", vram_gib=24, n_parallel=np_val, threads=12,
+    )
+    assert plan.profile.default_n_parallel == np_val
+    assert plan.profile.max_in_graph == 32
+    assert plan.env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] == "32"
+    assert plan.env["LLAMA_CHONK_MULTI_SLOT"] == "1"
+    assert plan.cmd[plan.cmd.index("-np") + 1] == str(np_val)
+    ctx_val = int(plan.cmd[plan.cmd.index("-c") + 1])
+    assert ctx_val >= np_val * 512
+
+
+@pytest.mark.parametrize("bad_np", [0, -1, 33, 64])
+def test_multiuser_rejects_out_of_range_np(bad_np: int) -> None:
+    with pytest.raises(cl.LaunchConfigError, match="1..32"):
+        cl.create_launch_plan(
+            bin_dir=Path("/opt/chonk/bin"), model=Path("/m/NemoChonk.gguf"),
+            os_override="linux", vram_gib=24, n_parallel=bad_np, threads=12,
+        )

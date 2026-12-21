@@ -686,13 +686,14 @@ def select_tier_profile(
 
     cfg = tier_table[tier]
     eff_np = cfg["np"] if n_parallel is None else int(n_parallel)
-    if eff_np < 1 or eff_np > 8:
-        raise LaunchConfigError(f"--n-parallel must be in 1..8, got {eff_np}")
+    if eff_np < 1 or eff_np > 32:
+        raise LaunchConfigError(f"--n-parallel must be in 1..32, got {eff_np}")
 
-    # Expand in-graph MoE lookup ceiling for multi-user (-np 2..8) or high-VRAM tiers.
+    # Expand in-graph MoE lookup ceiling for multi-user (-np 2..32) or high-VRAM tiers.
     max_in_graph = cfg["max_in_graph"]
     if eff_np > 1:
         max_in_graph = 32
+    default_ctx = max(int(cfg["ctx"]), eff_np * 512)
 
     resident = bool(cfg["resident"])
     use_cmoe = not resident
@@ -707,7 +708,7 @@ def select_tier_profile(
         resident_vram=resident,
         use_cmoe=use_cmoe,
         use_moe_cache_fit=use_moe_cache_fit,
-        default_ctx=cfg["ctx"],
+        default_ctx=default_ctx,
         default_batch=cfg["batch"],
         default_ubatch=cfg["ubatch"],
         default_n_parallel=eff_np,
@@ -789,6 +790,8 @@ def build_launch_env(
         env["LLAMA_MOE_CACHE_FILL_CTAS"] = str(profile.fill_ctas)
         env["LLAMA_MOE_CACHE_BORROW"] = str(profile.moe_cache_borrow)
         env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] = str(profile.max_in_graph)
+        if profile.default_n_parallel >= 8:
+            env["LLAMA_CHONK_MULTI_SLOT"] = "1"
         if profile.selective_prefill_stream:
             env["LLAMA_MOE_PREFILL_STREAM"] = "1"
             env["LLAMA_MOE_PREFILL_STREAM_SELECTIVE"] = "1"
@@ -820,12 +823,15 @@ def build_server_cmd(
     spec_depth: int | None = None,
     cache_mib: int = 0,
     jinja: bool = False,
+    ludicrous: bool = False,
     temp: float = 0.0,
 ) -> list[str]:
     if not math.isfinite(temp) or temp < 0:
         raise LaunchConfigError("--temp must be finite and non-negative")
     if no_mmproj_offload and mmproj is None:
         raise LaunchConfigError("--no-mmproj-offload requires --mmproj")
+    if ludicrous and (profile.backend != "cuda" or profile.resident_vram):
+        raise LaunchConfigError("--ludicrous requires CUDA with the in-graph MoE cache (not Vulkan or 96GB resident VRAM)")
     if ubatch is not None and int(ubatch) <= 0:
         raise LaunchConfigError(f"--ubatch must be > 0, got {ubatch}")
     if threads is None:
@@ -877,6 +883,9 @@ def build_server_cmd(
 
     if jinja:
         cmd.append("--jinja")
+
+    if ludicrous:
+        cmd.append("--ludicrous")
 
     if mmproj is not None:
         cmd.extend(["--mmproj", _target_path(mmproj, profile.os_name)])
@@ -935,12 +944,16 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
             raise LaunchConfigError("Vulkan backend requires LLAMA_NEMOCHONK_GDP3=0")
         if "-cmoe" in plan.cmd or "--moe-cache-fit" in plan.cmd:
             raise LaunchConfigError("Vulkan backend must use static -ot, not CUDA -cmoe/--moe-cache-fit")
+        if "--ludicrous" in plan.cmd:
+            raise LaunchConfigError("Vulkan backend does not support --ludicrous CUDA cold-tail pruning")
 
     if plan.profile.resident_vram:
         if "-cmoe" in plan.cmd:
             raise LaunchConfigError("96GB resident-VRAM mode must omit -cmoe")
         if "--moe-cache-fit" in plan.cmd:
             raise LaunchConfigError("96GB resident-VRAM mode must omit --moe-cache-fit")
+        if "--ludicrous" in plan.cmd:
+            raise LaunchConfigError("96GB resident-VRAM mode has no cold MoE misses for --ludicrous")
 
 
 def create_launch_plan(
@@ -967,6 +980,7 @@ def create_launch_plan(
     force_cmoe: bool = False,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
+    ludicrous: bool = False,
     jinja: bool = False,
     temp: float = 0.0,
     host: str = "127.0.0.1",
@@ -1021,6 +1035,7 @@ def create_launch_plan(
         spec_depth=spec_depth,
         cache_mib=cache_mib,
         jinja=jinja,
+        ludicrous=ludicrous,
         temp=temp,
     )
     rejected_off = {k: "OFF" for k in (*REJECTED_ENV_VARS, *REJECTED_CLI_FLAGS)}
@@ -1301,7 +1316,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--vram-gib", type=float, default=None, help="Override detected GPU VRAM in GiB")
     p.add_argument("--vram-tier", default="auto", help="Override VRAM tier (auto|12GB|16GB|24GB|32GB|48GB|96GB)")
     p.add_argument("--gpu-index", type=int, default=None, help="GPU device index for nvidia-smi / CUDA_VISIBLE_DEVICES (preserves ambient CUDA_VISIBLE_DEVICES when omitted)")
-    p.add_argument("-np", "--n-parallel", type=int, default=None, help="Concurrent slots (1..8; defaults to 8 on 96GB)")
+    p.add_argument(
+        "-np", "--n-parallel", type=int, default=None,
+        help=(
+            "Concurrent slots (1..32; defaults to 8 on 96GB). At -np 8, 16, or 32, "
+            "chonk.cpp v2.0 auto-clamps RS snapshots (W=2 at -np 8, W=1 at -np 16/32) "
+            "and coalesces MoE decode waves into one in-graph H2D union"
+        ),
+    )
     p.add_argument("-c", "--ctx", type=int, default=None, help="Context size override")
     p.add_argument("-ub", "--ubatch", type=int, default=None, help="Physical micro-batch size override (-ub)")
     p.add_argument(
@@ -1327,6 +1349,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Opt in to Sniper split-join and prefill stream lookahead kernels "
             "(4/4 bit-exact on RTX 3090 ABBA; kept opt-in)"
+        ),
+    )
+    p.add_argument(
+        "--ludicrous",
+        action="store_true",
+        help=(
+            "Opt in to experimental cache-aware cold-tail expert pruning "
+            "(drops cold PCIe misses below 8%% of selected router weight; default off, KLD-gated <= 0.010)"
         ),
     )
     p.add_argument("--jinja", action="store_true", help="Pass --jinja chat template flag")
@@ -1371,6 +1401,7 @@ def main(argv: list[str] | None = None) -> int:
             force_cmoe=args.force_cmoe,
             experimental_prefetch=args.experimental_prefetch,
             experimental_sniper=args.experimental_sniper,
+            ludicrous=args.ludicrous,
             jinja=args.jinja,
             temp=args.temp,
             host=args.host,
