@@ -443,6 +443,8 @@ jobs:
           fi
 
           cp chonk_launch.py "${STAGE}/chonk_launch.py"
+          cp LICENSE "${STAGE}/LICENSE"
+          cp llama_src/LICENSE "${STAGE}/LICENSE-llama.cpp.txt"
           cp scripts/run_chonk.sh "${STAGE}/scripts/run_chonk.sh"
           chmod +x "${STAGE}/scripts/run_chonk.sh"
 
@@ -530,6 +532,8 @@ jobs:
           }
 
           Copy-Item "chonk_launch.py" (Join-Path $stage "chonk_launch.py") -Force
+          Copy-Item "LICENSE" (Join-Path $stage "LICENSE") -Force
+          Copy-Item "llama_src\LICENSE" (Join-Path $stage "LICENSE-llama.cpp.txt") -Force
           python scripts/verify_windows_bundle_dlls.py "$stage" --backend "${{ matrix.backend }}"
           if ($LASTEXITCODE -ne 0) { throw "Windows bundle dependency check failed" }
 

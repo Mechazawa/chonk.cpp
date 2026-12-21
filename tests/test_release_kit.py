@@ -408,3 +408,10 @@ def test_release_workflow_v2_0_engine_p0_p1_gates() -> None:
     assert "-DCMAKE_CUDA_FLAGS=--threads 0" in step_runs
     assert "-DLLAMA_BUILD_COMMIT=" in step_runs
     assert "engine_commit=" in step_runs
+    # P0.5 license packaging: both Linux and Windows archives must bundle MIT LICENSE + upstream llama.cpp LICENSE
+    linux_pkg = next(s["run"] for s in build_steps if s.get("name") == "Stage and package bundle (Linux)")
+    win_pkg = next(s["run"] for s in build_steps if s.get("name") == "Stage and package bundle (Windows)")
+    assert 'cp LICENSE "${STAGE}/LICENSE"' in linux_pkg
+    assert 'cp llama_src/LICENSE "${STAGE}/LICENSE-llama.cpp.txt"' in linux_pkg
+    assert 'Copy-Item "LICENSE" (Join-Path $stage "LICENSE") -Force' in win_pkg
+    assert 'Copy-Item "llama_src\\LICENSE" (Join-Path $stage "LICENSE-llama.cpp.txt") -Force' in win_pkg
