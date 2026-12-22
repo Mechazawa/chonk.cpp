@@ -6,17 +6,17 @@ Run NemoChonk 95B on one 12 to 32 GB NVIDIA GPU. chonk.cpp keeps hot experts in 
 
 ## Quickstart
 
-Install [v2.0.0](https://github.com/V3sr/chonk.cpp/releases/tag/v2.0.0) with 64-bit Python 3.10+, a CUDA-compatible NVIDIA driver and an x86-64 CPU with AVX2, FMA, F16C and BMI2.
+Install [v2.0.1](https://github.com/V3sr/chonk.cpp/releases/tag/v2.0.1) with 64-bit Python 3.10+, a CUDA-compatible NVIDIA driver and an x86-64 CPU with AVX2, FMA, F16C and BMI2.
 
 **Windows PowerShell**
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/V3sr/chonk.cpp/v2.0.0/scripts/install.ps1 -UseBasicParsing -OutFile install.ps1 -ErrorAction Stop
-powershell -NoProfile -File install.ps1 -Version v2.0.0 -Backend cuda
+Invoke-WebRequest https://raw.githubusercontent.com/V3sr/chonk.cpp/v2.0.1/scripts/install.ps1 -UseBasicParsing -OutFile install.ps1 -ErrorAction Stop
+powershell -NoProfile -File install.ps1 -Version v2.0.1 -Backend cuda
 ```
 **Linux Bash**
 ```bash
-curl -fLO https://raw.githubusercontent.com/V3sr/chonk.cpp/v2.0.0/scripts/install.sh &&
-bash install.sh --version v2.0.0 --backend cuda
+curl -fLO https://raw.githubusercontent.com/V3sr/chonk.cpp/v2.0.1/scripts/install.sh &&
+bash install.sh --version v2.0.1 --backend cuda
 ```
 
 Save the [Q8_0 target](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/resolve/main/NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf) and [MTP draft](https://huggingface.co/V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF/resolve/main/mtp-NemoChonk-Nano-Q3Kout-Q2Kexp.gguf) together outside the install folder. If you used the installer, open a new terminal in the model folder and start the server.
