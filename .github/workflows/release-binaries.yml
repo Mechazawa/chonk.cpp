@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       use_v2_0_engine:
-        description: "Apply consolidated patches/chonk-v2.0.patch (2f2ac13) + v2.0.1 fixes, sparse attention, and --mmproj-on-demand on top of pinned base (true for v2.0+, false for v1.1/v1.2 hotfix)"
+        description: "Apply consolidated patches/chonk-v2.0.patch (2f2ac13) + v2.0.1/v2.0.2 fixes, sparse attention, and --mmproj-on-demand on top of pinned base (true for v2.0+, false for v1.1/v1.2 hotfix)"
         required: false
         type: boolean
         default: true
@@ -175,7 +175,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-${{ needs.resolve-config.outputs.use_v2_0 }}-${{ needs.resolve-config.outputs.apply_v2 }}-${{ hashFiles('patches/chonk-v2.0.patch', 'patches/chonk-v2.0.1-fixes.patch', 'patches/nemochonk-sparse-fattn.patch', 'patches/chonk-v2.0-mmproj-on-demand.patch', 'release_bundle/chonk-v1.1.patch', 'patches/chonk-v2-broadening.patch', 'patches/chonk-v2-sniper-strikes.patch') }}
+          key: ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-${{ needs.resolve-config.outputs.use_v2_0 }}-${{ needs.resolve-config.outputs.apply_v2 }}-${{ hashFiles('patches/chonk-v2.0.patch', 'patches/chonk-v2.0.1-fixes.patch', 'patches/nemochonk-sparse-fattn.patch', 'patches/chonk-v2.0-mmproj-on-demand.patch', 'patches/chonk-v2.0.2-fixes.patch', 'release_bundle/chonk-v1.1.patch', 'patches/chonk-v2-broadening.patch', 'patches/chonk-v2-sniper-strikes.patch') }}
           restore-keys: |
             ccache-${{ matrix.target }}-${{ env.LLAMA_CPP_BASE_SHA }}-
 
@@ -324,6 +324,9 @@ jobs:
             echo "Checking patches/chonk-v2.0-mmproj-on-demand.patch..."
             git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2.0-mmproj-on-demand.patch"
             git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2.0-mmproj-on-demand.patch"
+            echo "Checking patches/chonk-v2.0.2-fixes.patch..."
+            git -C llama_src apply --whitespace=error --check "${GITHUB_WORKSPACE}/patches/chonk-v2.0.2-fixes.patch"
+            git -C llama_src apply --whitespace=error "${GITHUB_WORKSPACE}/patches/chonk-v2.0.2-fixes.patch"
           else
             echo "Checking release_bundle/chonk-v1.1.patch..."
             git -C llama_src apply --whitespace=nowarn --check "${GITHUB_WORKSPACE}/release_bundle/chonk-v1.1.patch"
@@ -376,14 +379,12 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
           set "EXTRA_V2_ARGS="
+          set "EXTRA_CUDA_V2="
           if "${{ needs.resolve-config.outputs.use_v2_0 }}"=="true" (
             set "EXTRA_V2_ARGS=-DLLAMA_BUILD_COMMIT=%CHONK_ENGINE_COMMIT%"
+            set "EXTRA_CUDA_V2=-DCHONK_SM120A_MXFP4_TC=ON"
           )
           if "${{ matrix.backend }}"=="cuda" (
-            set "EXTRA_CUDA_V2="
-            if "${{ needs.resolve-config.outputs.use_v2_0 }}"=="true" (
-              set "EXTRA_CUDA_V2=-DCHONK_SM120A_MXFP4_TC=ON"
-            )
             cmake -S llama_src -B build -G "Ninja Multi-Config" ^
               %EXTRA_V2_ARGS% ^
               %EXTRA_CUDA_V2% ^
@@ -427,6 +428,17 @@ jobs:
           set /A NINJA_JOBS=%NUMBER_OF_PROCESSORS%-1
           if %NINJA_JOBS% LSS 1 set NINJA_JOBS=1
           cmake --build build --config Release --target llama-server llama-cli llama-perplexity -j %NINJA_JOBS% || exit /b 1
+
+      - name: Verify SM120a CUDA configuration (Linux and Windows)
+        if: matrix.backend == 'cuda' && needs.resolve-config.outputs.use_v2_0 == 'true'
+        shell: python
+        run: |
+          from pathlib import Path
+          cache = Path("build/CMakeCache.txt")
+          required = "CHONK_SM120A_MXFP4_TC:BOOL=ON"
+          if required not in cache.read_text(encoding="utf-8").splitlines():
+              raise SystemExit(f"Missing {required} in {cache}")
+          print(f"Verified {required} in {cache}")
 
       - name: Stage and package bundle (Linux)
         if: matrix.platform == 'linux'
@@ -493,6 +505,7 @@ jobs:
           apply_v2_0_1_fixes=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_nemochonk_sparse_fattn=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_mmproj_on_demand=${{ needs.resolve-config.outputs.use_v2_0 }}
+          apply_v2_0_2_fixes=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
           apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
           cuda_archs=${CUDA_ARCHS}
@@ -501,9 +514,11 @@ jobs:
             FIXES_SHA256="$(sha256sum patches/chonk-v2.0.1-fixes.patch | awk '{print $1}')"
             SPARSE_SHA256="$(sha256sum patches/nemochonk-sparse-fattn.patch | awk '{print $1}')"
             MMPROJ_SHA256="$(sha256sum patches/chonk-v2.0-mmproj-on-demand.patch | awk '{print $1}')"
+            FIXES_202_SHA256="$(sha256sum patches/chonk-v2.0.2-fixes.patch | awk '{print $1}')"
             echo "chonk_v2_0_1_fixes_sha256=${FIXES_SHA256}" >> "${STAGE}/BUNDLE_INFO.txt"
             echo "nemochonk_sparse_fattn_sha256=${SPARSE_SHA256}" >> "${STAGE}/BUNDLE_INFO.txt"
             echo "chonk_v2_0_mmproj_on_demand_sha256=${MMPROJ_SHA256}" >> "${STAGE}/BUNDLE_INFO.txt"
+            echo "chonk_v2_0_2_fixes_sha256=${FIXES_202_SHA256}" >> "${STAGE}/BUNDLE_INFO.txt"
           fi
 
           tar --sort=name --owner=0 --group=0 --numeric-owner -C dist -czf "dist/${BUNDLE_NAME}.tar.gz" "${BUNDLE_NAME}"
@@ -580,6 +595,7 @@ jobs:
           apply_v2_0_1_fixes=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_nemochonk_sparse_fattn=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_mmproj_on_demand=${{ needs.resolve-config.outputs.use_v2_0 }}
+          apply_v2_0_2_fixes=${{ needs.resolve-config.outputs.use_v2_0 }}
           apply_v2_broadening=${{ needs.resolve-config.outputs.apply_v2 }}
           apply_v2_sniper=${{ needs.resolve-config.outputs.apply_v2 }}
           cuda_archs=$env:CUDA_ARCHS
@@ -588,9 +604,11 @@ jobs:
             $fixesSha256 = (Get-FileHash -Algorithm SHA256 "patches/chonk-v2.0.1-fixes.patch").Hash.ToLowerInvariant()
             $sparseSha256 = (Get-FileHash -Algorithm SHA256 "patches/nemochonk-sparse-fattn.patch").Hash.ToLowerInvariant()
             $mmprojSha256 = (Get-FileHash -Algorithm SHA256 "patches/chonk-v2.0-mmproj-on-demand.patch").Hash.ToLowerInvariant()
+            $fixes202Sha256 = (Get-FileHash -Algorithm SHA256 "patches/chonk-v2.0.2-fixes.patch").Hash.ToLowerInvariant()
             Add-Content -Path (Join-Path $stage "BUNDLE_INFO.txt") -Value "chonk_v2_0_1_fixes_sha256=$fixesSha256" -Encoding UTF8
             Add-Content -Path (Join-Path $stage "BUNDLE_INFO.txt") -Value "nemochonk_sparse_fattn_sha256=$sparseSha256" -Encoding UTF8
             Add-Content -Path (Join-Path $stage "BUNDLE_INFO.txt") -Value "chonk_v2_0_mmproj_on_demand_sha256=$mmprojSha256" -Encoding UTF8
+            Add-Content -Path (Join-Path $stage "BUNDLE_INFO.txt") -Value "chonk_v2_0_2_fixes_sha256=$fixes202Sha256" -Encoding UTF8
           }
 
           $zipPath = Join-Path "dist" "$bundleName.zip"

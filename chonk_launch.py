@@ -13,7 +13,7 @@ kept strictly OFF and enforced by `validate_launch_plan`.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 import math
 import os
@@ -59,6 +59,23 @@ REJECTED_ENV_VARS: tuple[str, ...] = (
     "LLAMA_V2_E1",
     "LLAMA_V2_K1",
     "LLAMA_V2_K2",
+)
+
+# Server options can accumulate across env and argv, even with an explicit draft.
+SPEC_ENV_VARS = (
+    "LLAMA_ARG_MODEL_DRAFT",
+    "LLAMA_ARG_SPEC_DRAFT_MODEL",
+    "LLAMA_ARG_SPEC_DRAFT_HF_REPO",
+    "LLAMA_ARG_SPEC_TYPE",
+    "LLAMA_ARG_SPEC_SYNTH_LEN",
+    "LLAMA_ARG_SPEC_SYNTH_RATES",
+)
+PERF_ENV_VARS = (
+    "GGML_CUDA_DISABLE_GRAPHS",
+    "LLAMA_MOE_CACHE_IN_GRAPH",
+    "LLAMA_MOE_CACHE_TRACE",
+    "LLAMA_GRAPH_REUSE_DISABLE",
+    "GGML_CUDA_NO_PINNED",
 )
 
 REJECTED_CLI_FLAGS: tuple[str, ...] = (
@@ -362,7 +379,7 @@ def detect_gpu(
     backend: str,
     vram_gib: float | None = None,
     vram_tier: str = "auto",
-    gpu_index: int = 0,
+    gpu_index: int | str = 0,
     dry_run: bool = False,
     smi_runner: Callable[[list[str]], str] | None = None,
 ) -> GpuInfo:
@@ -406,6 +423,8 @@ def detect_gpu(
             source="dry-run-default",
         )
 
+    if str(gpu_index) in ("", "-1"):
+        raise LaunchConfigError("CUDA_VISIBLE_DEVICES selects no GPU. Set --gpu-index or select a visible GPU.")
     cmd = [
         "nvidia-smi",
         f"--id={gpu_index}",
@@ -680,7 +699,7 @@ def select_tier_profile(
             "fitt_win": 2048, "fitt_linux": 1536,
             "ctx": 65536, "batch": 4096, "ubatch": 4096, "draft_ubatch": 512,
             "borrow": 0 if not force_cmoe else 1, "selective": 0 if not force_cmoe else 1,
-            "max_in_graph": 32, "np": 8, "spec_depth": 3, "resident": not force_cmoe,
+            "max_in_graph": 32, "np": 8, "spec_depth": 2, "resident": not force_cmoe,
         },
     }
 
@@ -747,12 +766,27 @@ def build_vulkan_ot_pattern(gpu_moe_layers: int) -> str:
     return rf"blk\.(?:{'|'.join(parts)})\.ffn_.*_exps\.=CPU"
 
 
+def _effective_spec_depth(profile: TierProfile, spec_depth: int | None) -> int:
+    depth = profile.default_spec_depth if spec_depth is None else int(spec_depth)
+    slots = profile.default_n_parallel
+    if slots > 16:
+        raise LaunchConfigError("--draft requires -np <= 16. More slots leave no room for draft tokens.")
+    if depth < 0:
+        raise LaunchConfigError("--spec-depth must be non-negative")
+    # Match the server's multi-user recurrent snapshot and coalesced decode-width budget (max 32 rows).
+    if slots == 1:
+        return depth
+    return min(depth, 1 if slots >= 11 else 2)
+
+
 def build_launch_env(
     profile: TierProfile,
     *,
     model_family: str,
-    gpu_index: int | None = 0,
+    gpu_index: int | str | None = 0,
     has_draft: bool = False,
+    spec_depth: int | None = None,
+    ludicrous: bool = False,
     experimental_prefetch: bool = False,
     experimental_sniper: bool = False,
     temp: float = 0.0,
@@ -768,7 +802,7 @@ def build_launch_env(
     # Keep generalized MoE prefetch ON only for live-verified families (nemochonk)
     # unless explicitly opted in via --experimental-prefetch.
     # Keep Sniper toggles OFF by default unless --experimental-sniper is set.
-    prefetch_on = "1" if (model_family == "nemochonk" or experimental_prefetch) else "0"
+    prefetch_on = "1" if not ludicrous and (model_family == "nemochonk" or experimental_prefetch) else "0"
     sniper_on = "1" if experimental_sniper else "0"
     env: dict[str, str] = {
         "LLAMA_CHONK_MOE_PREFETCH": prefetch_on,
@@ -783,9 +817,12 @@ def build_launch_env(
     }
     if gpu_index is not None:
         env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
+        if str(gpu_index).split(",", 1)[0].strip().isdigit():
+            env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 
-    if profile.use_moe_cache_fit:
+    if profile.use_moe_cache_fit or model_family == "nemochonk":
         env["LLAMA_MOE_CACHE_FILL_CTAS"] = str(profile.fill_ctas)
+    if profile.use_moe_cache_fit:
         env["LLAMA_MOE_CACHE_BORROW"] = str(profile.moe_cache_borrow)
         env["LLAMA_MOE_CACHE_MAX_IN_GRAPH"] = str(profile.max_in_graph)
         if profile.default_n_parallel >= 8:
@@ -805,7 +842,6 @@ def build_launch_env(
             "LLAMA_MOE_CACHE_EVICT_POLICY": "class_lru",
             "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
             "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
-            "LLAMA_MOE_CACHE_FILL_CTAS": "4",
             "LLAMA_MOE_CACHE_MAX_IN_GRAPH": "32",
             "LLAMA_CHONK_ROLLBACK_STRIDE": "16",
             "CHONK_DSA_RADIX_TOPK": "1",
@@ -814,12 +850,14 @@ def build_launch_env(
             "CHONK_SM120A_MXFP4_TC": "0",
         })
         if profile.default_n_parallel == 1 and has_draft and temp == 0:
+            eff_depth = _effective_spec_depth(profile, spec_depth)
+            last_bucket = 30 if profile.moe_cache_borrow == 1 else 31
             env.update({
                 "LLAMA_SPEC_WIDE_VERIFY": "1",
                 "LLAMA_SPEC_NGRAM_EXACT": "1",
                 "LLAMA_SPEC_NGRAM_SCOPE": "session",
-                "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
-                "LLAMA_SPEC_MTP_BUCKETS": "1,2",
+                "LLAMA_SPEC_VERIFY_BUCKETS": f"1,2,4,8,16,24,{last_bucket}",
+                "LLAMA_SPEC_MTP_BUCKETS": ",".join(str(i) for i in range(1, eff_depth + 1)),
             })
 
     return env
@@ -843,6 +881,7 @@ def build_server_cmd(
     draft: Path | None = None,
     mmproj: Path | None = None,
     no_mmproj_offload: bool = False,
+    mmproj_on_demand: bool = False,
     ctx: int | None = None,
     ubatch: int | None = None,
     threads: int | None = None,
@@ -855,6 +894,14 @@ def build_server_cmd(
 ) -> list[str]:
     if not math.isfinite(temp) or temp < 0:
         raise LaunchConfigError("--temp must be finite and non-negative")
+    if cache_mib < 0:
+        raise LaunchConfigError("--cache-mib must be non-negative")
+    if cache_mib > 0 and not profile.use_cmoe:
+        if profile.resident_vram:
+            raise LaunchConfigError("--cache-mib requires --force-cmoe on the 96GB resident tier")
+        raise LaunchConfigError("--cache-mib requires CUDA with -cmoe")
+    if mmproj_on_demand and mmproj is None:
+        raise LaunchConfigError("--mmproj-on-demand requires --mmproj")
     if no_mmproj_offload and mmproj is None:
         raise LaunchConfigError("--no-mmproj-offload requires --mmproj")
     if ludicrous and (profile.backend != "cuda" or profile.resident_vram):
@@ -867,7 +914,6 @@ def build_server_cmd(
     eff_ctx = profile.default_ctx if ctx is None else int(ctx)
     eff_ubatch = profile.default_ubatch if ubatch is None else int(ubatch)
     eff_batch = max(profile.default_batch, eff_ubatch)
-    eff_depth = profile.default_spec_depth if spec_depth is None else int(spec_depth)
     exe_path = _target_path(bin_dir, profile.os_name)
     exe_full = (
         str(PurePosixPath(exe_path) / server_bin)
@@ -917,10 +963,13 @@ def build_server_cmd(
 
     if mmproj is not None:
         cmd.extend(["--mmproj", _target_path(mmproj, profile.os_name)])
+        if mmproj_on_demand:
+            cmd.append("--mmproj-on-demand")
         if no_mmproj_offload:
             cmd.append("--no-mmproj-offload")
 
     if draft is not None:
+        eff_depth = _effective_spec_depth(profile, spec_depth)
         use_nemochonk_wide_spec = (
             profile.backend == "cuda"
             and model_family == "nemochonk"
@@ -952,6 +1001,26 @@ def build_server_cmd(
     return cmd
 
 
+def _has_speculation(cmd: list[str], env: dict[str, str]) -> bool:
+    return "--spec-type" in cmd or "--spec-draft-model" in cmd or any(env.get(k) for k in SPEC_ENV_VARS)
+
+
+def _child_env(plan: LaunchPlan) -> dict[str, str]:
+    env = os.environ.copy()
+    blocked = set(REJECTED_ENV_VARS + SPEC_ENV_VARS + PERF_ENV_VARS)
+    if _has_speculation(plan.cmd, env):
+        blocked.add("LLAMA_ARG_MOE_CACHE_CPU_SHARE")
+    if "--ludicrous" not in plan.cmd:
+        blocked.add("CHONK_COLD_TAIL_THRESH")
+    stripped = sorted(blocked.intersection(env))
+    for key in stripped:
+        del env[key]
+    if stripped:
+        print(f"warning: stripped inherited settings: {', '.join(stripped)}", file=sys.stderr)
+    env.update(plan.env)
+    return env
+
+
 def validate_launch_plan(plan: LaunchPlan) -> None:
     """Fail closed if any rejected/drifting knob or unsafe combination appears."""
     for key in REJECTED_ENV_VARS:
@@ -966,7 +1035,7 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
         if flag in plan.cmd:
             raise LaunchConfigError(f"rejected CLI flag {flag!r} must stay OFF")
 
-    has_draft = "--spec-type" in plan.cmd or bool(plan.env.get("LLAMA_ARG_MODEL_DRAFT"))
+    has_draft = _has_speculation(plan.cmd, plan.env)
     if "--spec-type" in plan.cmd:
         idx = plan.cmd.index("--spec-type")
         if idx + 1 < len(plan.cmd) and "suffix" in plan.cmd[idx + 1].lower():
@@ -974,7 +1043,7 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
     if has_draft:
         if "--moe-cache-cpu-share" in plan.cmd:
             cidx = plan.cmd.index("--moe-cache-cpu-share")
-            if cidx + 1 < len(plan.cmd) and float(plan.cmd[cidx + 1]) > 0.0:
+            if cidx + 1 < len(plan.cmd) and float(plan.cmd[cidx + 1]) != 0.0:
                 raise LaunchConfigError("--moe-cache-cpu-share must be 0.00 during speculative drafting")
         env_cpu_share = plan.env.get("LLAMA_ARG_MOE_CACHE_CPU_SHARE")
         if env_cpu_share not in (None, "", "0", "0.0", "0.00"):
@@ -982,8 +1051,13 @@ def validate_launch_plan(plan: LaunchPlan) -> None:
                 parsed_cpu_share = float(env_cpu_share)
             except ValueError as exc:
                 raise LaunchConfigError(f"invalid LLAMA_ARG_MOE_CACHE_CPU_SHARE={env_cpu_share!r}") from exc
-            if parsed_cpu_share > 0.0:
+            if parsed_cpu_share != 0.0:
                 raise LaunchConfigError("LLAMA_ARG_MOE_CACHE_CPU_SHARE must be 0 during speculative drafting")
+
+    if "--spec-type" not in plan.cmd:
+        for key in SPEC_ENV_VARS:
+            if plan.env.get(key):
+                raise LaunchConfigError(f"{key} requires --draft")
 
     if plan.backend == "vulkan":
         if plan.env.get("LLAMA_NEMOCHONK_GDP3") != "0":
@@ -1012,12 +1086,13 @@ def create_launch_plan(
     draft: Path | None = None,
     mmproj: Path | None = None,
     no_mmproj_offload: bool = False,
+    mmproj_on_demand: bool = False,
     backend: str = "cuda",
     os_override: str = "auto",
     model_family: str = "auto",
     vram_gib: float | None = None,
     vram_tier: str = "auto",
-    gpu_index: int = 0,
+    gpu_index: int | None = None,
     n_parallel: int | None = None,
     ctx: int | None = None,
     ubatch: int | None = None,
@@ -1040,11 +1115,14 @@ def create_launch_plan(
 ) -> LaunchPlan:
     os_name = detect_os(os_override)
     eff_backend = backend.strip().lower()
+    # nvidia-smi ignores CUDA_VISIBLE_DEVICES. Size for logical device 0
+    # while preserving the complete mask and its order for the server.
+    mask = os.environ.get("CUDA_VISIBLE_DEVICES", "0") if gpu_index is None else str(gpu_index)
     gpu = detect_gpu(
         backend=eff_backend,
         vram_gib=vram_gib,
         vram_tier=vram_tier,
-        gpu_index=gpu_index,
+        gpu_index=mask.split(",", 1)[0].strip(),
         dry_run=dry_run,
         smi_runner=smi_runner,
     )
@@ -1064,8 +1142,10 @@ def create_launch_plan(
     env = build_launch_env(
         profile,
         model_family=eff_family,
-        gpu_index=gpu_index,
+        gpu_index=mask,
         has_draft=draft is not None,
+        spec_depth=spec_depth,
+        ludicrous=ludicrous,
         experimental_prefetch=experimental_prefetch,
         experimental_sniper=experimental_sniper,
         temp=temp,
@@ -1080,6 +1160,7 @@ def create_launch_plan(
         draft=draft,
         mmproj=mmproj,
         no_mmproj_offload=no_mmproj_offload,
+        mmproj_on_demand=mmproj_on_demand,
         ctx=ctx,
         ubatch=ubatch,
         threads=threads,
@@ -1304,10 +1385,11 @@ def collect_launch_warnings(
             "(V3sr/NemoChonk-Nano-95B-A7B-chonk-GGUF)."
         )
 
-    if mmproj is not None and not no_mmproj_offload and plan.profile.tier in ("12GB", "16GB", "24GB"):
+    if mmproj is not None and not no_mmproj_offload and plan.profile.tier in ("12GB", "16GB", "24GB", "32GB", "48GB"):
         warnings.append(
             f"warning: --mmproj on a {plan.profile.tier} GPU uses ~1.83 GiB (Q8_0) or ~3.38 GiB (BF16) of VRAM, "
-            "reducing MoE expert cache capacity. Pass --no-mmproj-offload to keep the full MoE cache on GPU."
+            "reducing MoE expert cache capacity. --mmproj-on-demand frees projector VRAM between images. "
+            "Pass --no-mmproj-offload to keep the full MoE cache on GPU."
         )
 
     return warnings
@@ -1361,6 +1443,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("-m", "--model", type=Path, required=True, help="Path to target GGUF model")
     p.add_argument("-md", "--draft", type=Path, default=None, help="Optional draft/MTP GGUF model")
     p.add_argument("--mmproj", type=Path, default=None, help="Optional multimodal vision projector GGUF (e.g. mmproj-Q8_0.gguf, 1.83 GiB)")
+    p.add_argument("--mmproj-on-demand", action="store_true", help="Free projector VRAM between images (requires --mmproj)")
     p.add_argument("--no-mmproj-offload", action="store_true", help="Keep the vision projector on CPU so the full MoE expert cache stays on GPU")
     p.add_argument("--backend", choices=BACKENDS, default="cuda", help="Execution backend (cuda|vulkan)")
     p.add_argument("--os", dest="os_override", choices=("auto", *OS_CHOICES), default="auto", help="Target OS profile")
@@ -1382,8 +1465,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "-t", "--threads", type=int, default=None,
         help="CPU threads for -t/-tb (default: physical cores available to this process)",
     )
-    p.add_argument("--spec-depth", type=int, default=None, help="Draft speculative depth (--spec-draft-n-max)")
-    p.add_argument("--cache-mib", type=int, default=0, help="Fixed MoE cache size in MiB (0 = --moe-cache-fit)")
+    p.add_argument("--spec-depth", type=int, default=None,
+                   help="Draft depth (capped at 2 for 2-15 slots and 1 for 16 slots. Omit --draft above 16 slots.)")
+    p.add_argument("--cache-mib", type=int, default=0,
+                   help="Fixed CUDA MoE cache in MiB (0 = automatic, requires --force-cmoe on 96GB for a fixed size)")
     p.add_argument("--cache-ram", dest="cache_ram_mib", type=int, default=None, help="Prompt cache RAM in MiB")
     p.add_argument("--vulkan-gpu-moe-layers", type=int, default=3, help="MoE layers kept on GPU under --backend vulkan")
     p.add_argument("--force-cmoe", action="store_true", help="Force -cmoe/--moe-cache-fit even on 96GB tier")
@@ -1426,14 +1511,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--json", action="store_true", help="Emit JSON launch plan")
     p.add_argument("--json-out", type=Path, default=None, help="Write JSON launch plan to file")
     p.add_argument("--skip-ram-check", action="store_true", help="Launch even if free host RAM looks too small for the model")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.mmproj_on_demand and args.mmproj is None:
+        p.error("--mmproj-on-demand requires --mmproj")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    eff_gpu_idx: int | None = args.gpu_index
-    if eff_gpu_idx is None and "CUDA_VISIBLE_DEVICES" not in os.environ:
-        eff_gpu_idx = 0
     try:
         plan = create_launch_plan(
             bin_dir=args.bin_dir,
@@ -1441,12 +1526,13 @@ def main(argv: list[str] | None = None) -> int:
             draft=args.draft,
             mmproj=args.mmproj,
             no_mmproj_offload=args.no_mmproj_offload,
+            mmproj_on_demand=args.mmproj_on_demand,
             backend=args.backend,
             os_override=args.os_override,
             model_family=args.model_family,
             vram_gib=args.vram_gib,
             vram_tier=args.vram_tier,
-            gpu_index=0 if eff_gpu_idx is None else eff_gpu_idx,
+            gpu_index=args.gpu_index,
             n_parallel=args.n_parallel,
             ctx=args.ctx,
             ubatch=args.ubatch,
@@ -1469,8 +1555,6 @@ def main(argv: list[str] | None = None) -> int:
     except LaunchConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if eff_gpu_idx is None:
-        plan.env.pop("CUDA_VISIBLE_DEVICES", None)
 
     payload = plan_to_dict(plan)
     if args.json_out is not None:
@@ -1511,25 +1595,9 @@ def main(argv: list[str] | None = None) -> int:
     ):
         print(warn_msg, file=sys.stderr)
 
-    merged_env = os.environ.copy()
-    for bad in REJECTED_ENV_VARS:
-        merged_env.pop(bad, None)
-    if "--spec-type" in plan.cmd:
-        merged_env.pop("LLAMA_ARG_MOE_CACHE_CPU_SHARE", None)
-    merged_env.update(plan.env)
+    merged_env = _child_env(plan)
     try:
-        validate_launch_plan(
-            LaunchPlan(
-                os_name=plan.os_name,
-                backend=plan.backend,
-                model_family=plan.model_family,
-                gpu=plan.gpu,
-                profile=plan.profile,
-                env=merged_env,
-                cmd=plan.cmd,
-                rejected_knobs_off=plan.rejected_knobs_off,
-            )
-        )
+        validate_launch_plan(replace(plan, env=merged_env))
         proc = subprocess.run(plan.cmd, env=merged_env, check=False)
         return int(proc.returncode)
     except LaunchConfigError as exc:

@@ -348,7 +348,7 @@ EXPECTED_NEMOCHONK_WIDE_SPEC_ENV = {
     "LLAMA_SPEC_WIDE_VERIFY": "1",
     "LLAMA_SPEC_NGRAM_EXACT": "1",
     "LLAMA_SPEC_NGRAM_SCOPE": "session",
-    "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
+    "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,30",
     "LLAMA_SPEC_MTP_BUCKETS": "1,2",
 }
 
@@ -364,7 +364,10 @@ def test_nemochonk_cuda_single_user_emits_v2_benchmark_stack(os_name: str, vram_
         threads=12,
         dry_run=True,
     )
-    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+    expected_env = dict(EXPECTED_NEMOCHONK_V2_ENV)
+    if vram_gib == 32:
+        expected_env["LLAMA_MOE_CACHE_FILL_CTAS"] = "8"
+    for k, v in expected_env.items():
         assert plan.env.get(k) == v, f"missing/wrong env {k}: got {plan.env.get(k)!r}, expected {v!r}"
     for k, v in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV.items():
         assert plan.env.get(k) == v, f"missing/wrong wide-spec env {k}: got {plan.env.get(k)!r}, expected {v!r}"
@@ -395,7 +398,7 @@ def test_nemochonk_cuda_no_draft_keeps_v2_env_without_wide_spec() -> None:
     assert "--spec-rs-seq-max" not in plan.cmd
 
 
-@pytest.mark.parametrize("np_val", [8, 16, 32])
+@pytest.mark.parametrize("np_val", [8, 16])
 def test_nemochonk_cuda_multiuser_omits_rs_seq_max_31_bloat(np_val: int) -> None:
     plan = cl.create_launch_plan(
         bin_dir=Path("/opt/chonk/bin"),

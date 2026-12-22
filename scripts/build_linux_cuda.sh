@@ -29,11 +29,13 @@ V2_0_PATCH="${ROOT_DIR}/patches/chonk-v2.0.patch"
 V2_0_FIXES_PATCH="${ROOT_DIR}/patches/chonk-v2.0.1-fixes.patch"
 NEMOCHONK_SPARSE_PATCH="${ROOT_DIR}/patches/nemochonk-sparse-fattn.patch"
 V2_0_MMPROJ_PATCH="${ROOT_DIR}/patches/chonk-v2.0-mmproj-on-demand.patch"
+V2_0_2_FIXES_PATCH="${ROOT_DIR}/patches/chonk-v2.0.2-fixes.patch"
 V2_0_STACK=(
   "${V2_0_PATCH}"
   "${V2_0_FIXES_PATCH}"
   "${NEMOCHONK_SPARSE_PATCH}"
   "${V2_0_MMPROJ_PATCH}"
+  "${V2_0_2_FIXES_PATCH}"
 )
 
 SRC_DIR="${ROOT_DIR}/llama_src"
@@ -62,7 +64,7 @@ Options:
   --build-type TYPE    CMake build type (default: Release)
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
   --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 2f2ac13) plus
-                       v2.0.1 fixes, sparse attention (#35176), and --mmproj-on-demand
+                       v2.0.1/v2.0.2 fixes, sparse attention (#35176), and --mmproj-on-demand
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
   --portable           Build a portable x86-64 AVX2/FMA CPU backend (-DGGML_NATIVE=OFF,

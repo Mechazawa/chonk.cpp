@@ -17,6 +17,7 @@ V2_0_PATCH = ROOT / "patches" / "chonk-v2.0.patch"
 V2_0_1_FIXES_PATCH = ROOT / "patches" / "chonk-v2.0.1-fixes.patch"
 SPARSE_PATCH = ROOT / "patches" / "nemochonk-sparse-fattn.patch"
 MMPROJ_PATCH = ROOT / "patches" / "chonk-v2.0-mmproj-on-demand.patch"
+V2_0_2_FIXES_PATCH = ROOT / "patches" / "chonk-v2.0.2-fixes.patch"
 
 SPARSE_PATCH_SHA256 = "3f0ad35bb9148786c13787897559a0ffa96b9cd20de8777c6e2b6277cc573fe0"
 
@@ -41,7 +42,7 @@ def _find_pinned_llama_repo() -> Path | None:
     return None
 
 
-@pytest.mark.parametrize("patch_path", [V2_0_1_FIXES_PATCH, SPARSE_PATCH, MMPROJ_PATCH])
+@pytest.mark.parametrize("patch_path", [V2_0_1_FIXES_PATCH, SPARSE_PATCH, MMPROJ_PATCH, V2_0_2_FIXES_PATCH])
 def test_v201_followup_patches_lf_and_no_trailing_whitespace(patch_path: Path) -> None:
     raw = patch_path.read_bytes()
     assert raw, f"Empty patch: {patch_path}"
@@ -83,6 +84,12 @@ def test_v201_fixes_and_mmproj_patch_expected_guards() -> None:
     assert "if (!ctx_params.on_demand)" in mmproj
     assert "failed to reset on-demand scheduler" in mmproj
 
+    fixes_202 = V2_0_2_FIXES_PATCH.read_text(encoding="utf-8")
+    assert "params_base.fit_params || params_base.moe_cache_fit" in fixes_202
+    assert "[chonk] in_graph=" in fixes_202
+    assert "GGML_CUDA_DISABLE_GRAPHS" in fixes_202
+    assert "chonk_multiuser_rs_draft_cap" in fixes_202
+
 
 def test_v201_full_4patch_stack_applies_and_reverses_cleanly(tmp_path: Path) -> None:
     repo = _find_pinned_llama_repo()
@@ -110,6 +117,7 @@ def test_v201_full_4patch_stack_applies_and_reverses_cleanly(tmp_path: Path) -> 
         (V2_0_1_FIXES_PATCH, "error"),
         (SPARSE_PATCH, "error"),
         (MMPROJ_PATCH, "error"),
+        (V2_0_2_FIXES_PATCH, "error"),
     ]
     for patch, ws in stack:
         check = subprocess.run(
