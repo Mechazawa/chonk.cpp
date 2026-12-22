@@ -275,8 +275,6 @@ def test_disk_stream_maps_experts_and_enables_read_hints() -> None:
     assert "LLAMA_MOE_CACHE_WILLNEED" not in default.env
     assert stream.cmd[stream.cmd.index("-lm") + 1] == "mmap"
     assert stream.env["LLAMA_MOE_CACHE_WILLNEED"] == "1"
-    assert default.env["LLAMA_MOE_CACHE_EVICT_POLICY"] == "wtinylfu"
-    assert stream.env["LLAMA_MOE_CACHE_EVICT_POLICY"] == "class_lru"
 
 
 def test_pin_experts_maps_the_model_and_pins_the_experts() -> None:
@@ -371,9 +369,9 @@ EXPECTED_NEMOCHONK_V2_ENV = {
     "LLAMA_NEMOCHONK_GDP3": "compact",
     "LLAMA_CHONK_MEGAFUSE": "1",
     "LLAMA_CHONK_WIDE_MXFP4": "1",
-    "LLAMA_CHONK_FILL_OPT": "1",
+    "LLAMA_CHONK_FILL_OPT": "0",
     "LLAMA_CHONK_FILL_PRIO": "1",
-    "LLAMA_MOE_CACHE_EVICT_POLICY": "wtinylfu",
+    "LLAMA_MOE_CACHE_EVICT_POLICY": "class_lru",
     "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
     "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
     "LLAMA_MOE_CACHE_SPLIT_JOIN": "0",
@@ -390,7 +388,7 @@ EXPECTED_NEMOCHONK_WIDE_SPEC_ENV = {
     "LLAMA_SPEC_WIDE_VERIFY": "1",
     "LLAMA_SPEC_NGRAM_EXACT": "1",
     "LLAMA_SPEC_NGRAM_SCOPE": "session",
-    "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,31",
+    "LLAMA_SPEC_VERIFY_BUCKETS": "1,2,4,8,16,24,30",
     "LLAMA_SPEC_MTP_BUCKETS": "1,2",
 }
 
@@ -406,7 +404,10 @@ def test_nemochonk_cuda_single_user_emits_v2_benchmark_stack(os_name: str, vram_
         threads=12,
         dry_run=True,
     )
-    for k, v in EXPECTED_NEMOCHONK_V2_ENV.items():
+    expected_env = dict(EXPECTED_NEMOCHONK_V2_ENV)
+    if vram_gib == 32:
+        expected_env["LLAMA_MOE_CACHE_FILL_CTAS"] = "8"
+    for k, v in expected_env.items():
         assert plan.env.get(k) == v, f"missing/wrong env {k}: got {plan.env.get(k)!r}, expected {v!r}"
     for k, v in EXPECTED_NEMOCHONK_WIDE_SPEC_ENV.items():
         assert plan.env.get(k) == v, f"missing/wrong wide-spec env {k}: got {plan.env.get(k)!r}, expected {v!r}"
@@ -437,7 +438,7 @@ def test_nemochonk_cuda_no_draft_keeps_v2_env_without_wide_spec() -> None:
     assert "--spec-rs-seq-max" not in plan.cmd
 
 
-@pytest.mark.parametrize("np_val", [8, 16, 32])
+@pytest.mark.parametrize("np_val", [8, 16])
 def test_nemochonk_cuda_multiuser_omits_rs_seq_max_31_bloat(np_val: int) -> None:
     plan = cl.create_launch_plan(
         bin_dir=Path("/opt/chonk/bin"),

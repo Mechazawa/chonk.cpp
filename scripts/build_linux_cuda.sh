@@ -3,9 +3,10 @@ set -euo pipefail
 
 # Build chonk.cpp on Linux from source.
 #
-# Fetches llama.cpp at the pinned base commit, applies release_bundle/chonk-v1.1.patch
-# (and optionally patches/chonk-v2-broadening.patch + patches/chonk-v2-sniper-strikes.patch),
-# then builds llama-server, llama-cli and llama-perplexity with CUDA (or Vulkan).
+# Fetches llama.cpp at the pinned base commit, applies the selected release patches
+# (v1.1, the optional v1.2 stack, or consolidated v2.0 + v2.0.1 fixes, sparse attention,
+# and --mmproj-on-demand), then builds llama-server, llama-cli and llama-perplexity
+# with CUDA (or Vulkan).
 #
 # Usage:
 #   ./scripts/build_linux_cuda.sh [--src DIR] [--build-dir DIR] [--cuda-archs ARCHS]
@@ -26,6 +27,17 @@ V2_PATCH="${ROOT_DIR}/patches/chonk-v2-broadening.patch"
 V2_SNIPER_PATCH="${ROOT_DIR}/patches/chonk-v2-sniper-strikes.patch"
 LOW_RAM_PATCH="${ROOT_DIR}/patches/chonk-low-ram.patch"
 V2_0_PATCH="${ROOT_DIR}/patches/chonk-v2.0.patch"
+V2_0_FIXES_PATCH="${ROOT_DIR}/patches/chonk-v2.0.1-fixes.patch"
+NEMOCHONK_SPARSE_PATCH="${ROOT_DIR}/patches/nemochonk-sparse-fattn.patch"
+V2_0_MMPROJ_PATCH="${ROOT_DIR}/patches/chonk-v2.0-mmproj-on-demand.patch"
+V2_0_2_FIXES_PATCH="${ROOT_DIR}/patches/chonk-v2.0.2-fixes.patch"
+V2_0_STACK=(
+  "${V2_0_PATCH}"
+  "${V2_0_FIXES_PATCH}"
+  "${NEMOCHONK_SPARSE_PATCH}"
+  "${V2_0_MMPROJ_PATCH}"
+  "${V2_0_2_FIXES_PATCH}"
+)
 
 SRC_DIR="${ROOT_DIR}/llama_src"
 BUILD_DIR=""
@@ -53,8 +65,9 @@ Options:
   --cuda-archs ARCHS   auto (default, from nvidia-smi), all, native, or a CMake list like "86;89"
   --build-type TYPE    CMake build type (default: Release)
   --v1.2, --v2         Also apply patches/chonk-v2-broadening.patch and patches/chonk-v2-sniper-strikes.patch on top of v1.1
-  --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 2f2ac13) directly onto pinned base
-  --low-ram            Also apply patches/chonk-low-ram.patch (implies --v2.0), for hosts with less RAM
+  --v2.0               Apply consolidated patches/chonk-v2.0.patch (engine 2f2ac13) plus
+                       v2.0.1/v2.0.2 fixes, sparse attention (#35176), and --mmproj-on-demand
+  --low-ram            The --v2.0 stack plus patches/chonk-low-ram.patch, for hosts with less RAM
                        than the model: used by chonk_launch.py --pin-experts and --disk-stream
   --no-fetch           Use --src as-is: no clone, no SHA check, no patching
   --vulkan             Build the Vulkan backend instead of CUDA
@@ -86,7 +99,7 @@ while [[ $# -gt 0 ]]; do
     --build-type) BUILD_TYPE="$2"; shift 2 ;;
     -j|--jobs) JOBS="$2"; shift 2 ;;
     --v1.2|--v2) APPLY_V2=1; shift ;;
-    --low-ram) APPLY_V2_0=1; APPLY_LOW_RAM=1; shift ;;
+    --low-ram) [[ "${APPLY_LOW_RAM}" -eq 1 ]] || V2_0_STACK+=("${LOW_RAM_PATCH}"); APPLY_V2_0=1; APPLY_LOW_RAM=1; shift ;;
     --v2.0) APPLY_V2_0=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --vulkan) USE_VULKAN=1; shift ;;
@@ -196,6 +209,70 @@ apply_patch() {
   echo "Applied: $(basename -- "${patch}")"
 }
 
+# Prints how many leading patches of V2_0_STACK are cleanly applied in SRC_DIR;
+# returns non-zero if SRC_DIR is in a partially patched or corrupted state.
+v2_0_stack_depth() {
+  local n="${#V2_0_STACK[@]}"
+  local k i f ok
+  for ((k = n; k >= 2; k--)); do
+    local upper_files=()
+    while IFS= read -r f; do
+      [[ -n "${f}" ]] && upper_files+=("${f}")
+    done < <(sed -n 's|^diff --git a/.* b/\(.*\)$|\1|p' "${V2_0_STACK[@]:1:k-1}" | sort -u)
+    if [[ "${#upper_files[@]}" -eq 0 ]]; then
+      continue
+    fi
+    local tmp=""
+    tmp="$(mktemp -d)"
+    local exclude_args=()
+    local include_args=()
+    ok=1
+    if git init -q "${tmp}"; then
+      for f in "${upper_files[@]}"; do
+        if [[ ! -f "${SRC_DIR}/${f}" ]]; then
+          ok=0
+          break
+        fi
+        exclude_args+=("--exclude=${f}")
+        include_args+=("--include=${f}")
+        mkdir -p -- "${tmp}/$(dirname -- "${f}")"
+        cp -- "${SRC_DIR}/${f}" "${tmp}/${f}"
+      done
+      if [[ "${ok}" -eq 1 ]]; then
+        for ((i = k - 1; i >= 1; i--)); do
+          if ! git -C "${tmp}" apply --reverse "${V2_0_STACK[i]}" >/dev/null 2>&1; then
+            ok=0
+            break
+          fi
+        done
+      fi
+      if [[ "${ok}" -eq 1 ]]; then
+        if ! git -C "${tmp}" apply --reverse --check "${include_args[@]}" "${V2_0_STACK[0]}" >/dev/null 2>&1 \
+          || ! git -C "${SRC_DIR}" apply --reverse --check "${exclude_args[@]}" "${V2_0_STACK[0]}" >/dev/null 2>&1; then
+          ok=0
+        fi
+      fi
+    else
+      ok=0
+    fi
+    rm -rf -- "${tmp}"
+    if [[ "${ok}" -eq 1 ]]; then
+      echo "${k}"
+      return 0
+    fi
+  done
+
+  if git -C "${SRC_DIR}" apply --reverse --check "${V2_0_STACK[0]}" >/dev/null 2>&1; then
+    echo 1
+    return 0
+  fi
+  if git -C "${SRC_DIR}" apply --check "${V2_0_STACK[0]}" >/dev/null 2>&1; then
+    echo 0
+    return 0
+  fi
+  return 1
+}
+
 prepare_source() {
   need git "Install git to fetch llama.cpp."
   if [[ ! -d "${SRC_DIR}/.git" ]]; then
@@ -220,17 +297,59 @@ prepare_source() {
     fi
   fi
 
-  # The low-RAM patch changes lines of the v2.0 patch, so it is the only one that reverse-applies when it is present.
-  if [[ "${APPLY_LOW_RAM}" -eq 1 && "${DRY_RUN}" -eq 0 ]] && git -C "${SRC_DIR}" apply --reverse --check "${LOW_RAM_PATCH}" >/dev/null 2>&1; then
-    echo "Already applied: $(basename -- "${V2_0_PATCH}") + $(basename -- "${LOW_RAM_PATCH}")"
-    return 0
-  fi
-
   if [[ "${APPLY_V2_0}" -eq 1 ]]; then
-    apply_patch "${V2_0_PATCH}" nowarn
-    if [[ "${APPLY_LOW_RAM}" -eq 1 ]]; then
-      apply_patch "${LOW_RAM_PATCH}" error
+    local n="${#V2_0_STACK[@]}"
+    local i ws
+    if [[ "${DRY_RUN}" -eq 1 ]]; then
+      for ((i = 0; i < n; i++)); do
+        ws="error"
+        [[ "${i}" -eq 0 ]] && ws="nowarn"
+        apply_patch "${V2_0_STACK[i]}" "${ws}"
+      done
+      return 0
     fi
+
+    for ((i = 0; i < n; i++)); do
+      if [[ ! -f "${V2_0_STACK[i]}" ]]; then
+        echo "error: patch not found: ${V2_0_STACK[i]}" >&2
+        exit 1
+      fi
+    done
+
+    local depth=""
+    if ! depth="$(v2_0_stack_depth)"; then
+      echo "error: ${SRC_DIR} appears partially patched (chonk-v2.0.patch stack is not completely applied)." >&2
+      echo "       Reset or remove ${SRC_DIR} and re-run --v2.0 from the clean pinned base." >&2
+      exit 1
+    fi
+    if [[ "${depth}" -eq "${n}" ]]; then
+      local names=()
+      for ((i = 0; i < n; i++)); do
+        names+=("$(basename -- "${V2_0_STACK[i]}")")
+      done
+      local joined="${names[0]}"
+      for ((i = 1; i < n; i++)); do
+        joined+=" + ${names[i]}"
+      done
+      echo "Already applied: ${joined}"
+      return 0
+    fi
+    if [[ "${depth}" -gt 0 ]]; then
+      local applied_names=()
+      for ((i = 0; i < depth; i++)); do
+        applied_names+=("$(basename -- "${V2_0_STACK[i]}")")
+      done
+      local applied_joined="${applied_names[0]}"
+      for ((i = 1; i < depth; i++)); do
+        applied_joined+=" + ${applied_names[i]}"
+      done
+      echo "Already applied: ${applied_joined}"
+    fi
+    for ((i = depth; i < n; i++)); do
+      ws="error"
+      [[ "${i}" -eq 0 ]] && ws="nowarn"
+      apply_patch "${V2_0_STACK[i]}" "${ws}"
+    done
     return 0
   fi
 

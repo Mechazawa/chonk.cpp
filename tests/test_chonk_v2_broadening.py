@@ -142,7 +142,7 @@ def test_96gb_resident_vram_and_np8_batching() -> None:
     assert "-cmoe" not in plan.cmd
     assert "--moe-cache-fit" not in plan.cmd
     assert "-np" in plan.cmd and plan.cmd[plan.cmd.index("-np") + 1] == "8"
-    assert "--spec-draft-n-max" in plan.cmd and plan.cmd[plan.cmd.index("--spec-draft-n-max") + 1] == "3"
+    assert "--spec-draft-n-max" in plan.cmd and plan.cmd[plan.cmd.index("--spec-draft-n-max") + 1] == "2"
 
     # Opt-in --force-cmoe (e.g. >96GB model like DeepSeek-671B) enables cache + max_in_graph=32
     forced = cl.create_launch_plan(

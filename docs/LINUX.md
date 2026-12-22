@@ -21,7 +21,8 @@ Options:
 | `--cuda-archs all` | Build the release arch set `75;86;89;120a-real` |
 | `--cuda-archs "86;89"` | Build an explicit CMake arch list |
 | `--v1.2`, `--v2` | Also apply `patches/chonk-v2-broadening.patch` and `patches/chonk-v2-sniper-strikes.patch` |
-| `--low-ram` | Apply `patches/chonk-v2.0.patch` and `patches/chonk-low-ram.patch`, for hosts with less RAM than the model |
+| `--v2.0` | Apply `patches/chonk-v2.0.patch`, `patches/chonk-v2.0.1-fixes.patch`, `patches/nemochonk-sparse-fattn.patch` (backport of `ggml-org/llama.cpp#35176`), and `patches/chonk-v2.0-mmproj-on-demand.patch` |
+| `--low-ram` | The `--v2.0` stack plus `patches/chonk-low-ram.patch`, for hosts with less RAM than the model |
 | `--no-fetch` | Build an existing `--src` tree as-is |
 | `--vulkan` | Build the Vulkan backend instead of CUDA |
 | `--bundle-cuda-libs` | Copy cudart, cuBLAS and NCCL next to the binaries, for hosts with only the driver |
@@ -42,7 +43,7 @@ podman run --rm -v "$PWD":/src:Z localhost/chonk-linux-build:cuda12.8 --cuda-arc
 
 The container always runs with `--bundle-cuda-libs`, so the CUDA runtime from the image (about 1 GB, mostly cuBLASLt) is copied into `llama_src/build/bin` and the host needs nothing but the NVIDIA driver.
 
-Arguments after the image name go to `build_linux_cuda.sh`, so `--v2`, `--vulkan` (needs the Vulkan SDK, not in this image) and the rest work as above. Without GPU passthrough there is no `nvidia-smi` in the container, so pass `--cuda-archs` for your card (`86` for a 3090, `89` for a 4090, `120a-real` for a 5090). Leave it out and you get the full release set `75;86;89;120a-real`, which works everywhere but takes longer to build.
+Arguments after the image name go to `build_linux_cuda.sh`, so `--v2`, `--v2.0`, `--vulkan` (needs the Vulkan SDK, not in this image) and the rest work as above. Without GPU passthrough there is no `nvidia-smi` in the container, so pass `--cuda-archs` for your card (`86` for a 3090, `89` for a 4090, `120a-real` for a 5090). Leave it out and you get the full release set `75;86;89;120a-real`, which works everywhere but takes longer to build.
 
 Docker works the same way: replace `podman` with `docker`, drop the `:Z` and add `--user "$(id -u):$(id -g)"` so the build output isn't owned by root.
 
@@ -120,7 +121,7 @@ RTX 3060 12 GB, 31 GiB RAM, i9-10900KF, NVMe at 3.4 GB/s, 8K context.
 Notes:
 
 - In disk-stream mode the MoE cache hit rate sets the speed. On the 95B model without a draft it was 62% at 3.4 GiB and 67% at 4.6 GiB. With MTP-2 and 2.0 GiB it was 43%.
-- The launcher sets `LLAMA_MOE_CACHE_EVICT_POLICY=class_lru` in disk-stream mode. On the v2.0 engine with a 4.0 GiB cache the hit rate was 63% with `class_lru` and `class_lru_mult`, 62% with `s3fifo`, and 46% with `wtinylfu`.
+- Keep the launcher default `LLAMA_MOE_CACHE_EVICT_POLICY=class_lru` in disk-stream mode. On the v2.0 engine with a 4.0 GiB cache the hit rate was 63% with `class_lru` and `class_lru_mult`, 62% with `s3fifo`, and 46% with `wtinylfu`.
 - The measurements in the table are from the v1.2 engine. On the v2.0 engine the same host gave 9.7 to 12.5 tok/s in disk-stream mode with a 4.0 GiB cache. A 4.6 GiB cache does not load there with a 32K context.
 - Leave VRAM for the desktop. A 4.6 GiB cache left under 400 MiB free on the 12 GB card, and a browser could not draw its windows.
 - `--moe-cache-fit` can report "no room" on a 12 GB card when the desktop holds VRAM. Pass `--cache-mib`.
