@@ -795,14 +795,14 @@ def build_launch_env(
             env["LLAMA_MOE_PREFILL_STREAM_SELECTIVE"] = "1"
 
     if model_family == "nemochonk":
-        # Verified v2.0.0 (2f2ac13) CUDA NemoChonk runtime stack.
+        # Verified v2.0.1 CUDA NemoChonk runtime stack (FILL_OPT=0 and class_lru default per #17/#10).
         env.update({
             "LLAMA_NEMOCHONK_GDP3": "compact",
             "LLAMA_CHONK_MEGAFUSE": "1",
             "LLAMA_CHONK_WIDE_MXFP4": "1",
-            "LLAMA_CHONK_FILL_OPT": "1",
+            "LLAMA_CHONK_FILL_OPT": "0",
             "LLAMA_CHONK_FILL_PRIO": "1",
-            "LLAMA_MOE_CACHE_EVICT_POLICY": "wtinylfu",
+            "LLAMA_MOE_CACHE_EVICT_POLICY": "class_lru",
             "LLAMA_MMQ_Q8_1_FP16_SCALE": "1",
             "LLAMA_MOE_PREFILL_STAGE_OVERLAP": "1",
             "LLAMA_MOE_CACHE_FILL_CTAS": "4",
