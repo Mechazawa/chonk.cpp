@@ -54,7 +54,7 @@ When `GET /health` on port `8080` returns HTTP 200, the server is ready.
 </details>
 <details><summary>Vision commands for NemoChonk and Qwen4</summary>
 
-Run one server at a time without a draft. Add `--no-mmproj-offload` to run the image encoder on CPU.
+Run one server at a time without a draft. Add `--no-mmproj-offload` to run the image encoder on CPU, or set `LLAMA_ARG_MMPROJ_ON_DEMAND=1` (or `--mmproj-on-demand` on `llama-server`, v2.0.1+) to run it on the GPU without keeping projector weights in VRAM between images (note: on Windows, pinned projector weights count toward the shared GPU memory limit).
 ```text
 chonk -m NemoChonk-Nano-95B-A7B-Preview-Q8_0-MXFP4.gguf --mmproj mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf -c 8192 -np 1
 ```
@@ -154,7 +154,7 @@ llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --ple Qwen4-35B-A3B-
 </details>
 <details><summary>Implementation, source builds and receipts</summary>
 
-See [csrc/](csrc/) for the C++ and CUDA code that caches experts, selects graphs, saves GDP3 snapshots and runs greedy decode. You can run [the host self-test](csrc/chonk_selftest.cpp) with a C++17 compiler, no weights or GPU required. The [consolidated patch](patches/chonk-v2.0.patch) applies to llama.cpp `80ca635e13fe0baadbb82861e5937b0400ce7ba2`. Build `2f2ac13f27b785c79689b4f5bd628d173b51230e`. For Linux CUDA, run `bash scripts/build_linux_cuda.sh --v2.0 --portable` in the tagged checkout. See [benchmarks and Windows checks](docs/BENCHMARKS.md) and [archived receipts](docs/receipts/).
+See [csrc/](csrc/) for the C++ and CUDA code that caches experts, selects graphs, saves GDP3 snapshots and runs greedy decode. You can run [the host self-test](csrc/chonk_selftest.cpp) with a C++17 compiler, no weights or GPU required. The [consolidated patch](patches/chonk-v2.0.patch) applies to llama.cpp `80ca635e13fe0baadbb82861e5937b0400ce7ba2` (engine base `2f2ac13f27b785c79689b4f5bd628d173b51230e`). The `--v2.0` stack then applies [chonk-v2.0.1-fixes.patch](patches/chonk-v2.0.1-fixes.patch), [nemochonk-sparse-fattn.patch](patches/nemochonk-sparse-fattn.patch) (backport of open upstream PR [ggml-org/llama.cpp#35176](https://github.com/ggml-org/llama.cpp/pull/35176)), and [chonk-v2.0-mmproj-on-demand.patch](patches/chonk-v2.0-mmproj-on-demand.patch). For Linux CUDA, run `bash scripts/build_linux_cuda.sh --v2.0 --portable` in the tagged checkout. See [benchmarks and Windows checks](docs/BENCHMARKS.md) and [archived receipts](docs/receipts/).
 
 </details>
 
@@ -164,6 +164,6 @@ See [csrc/](csrc/) for the C++ and CUDA code that caches experts, selects graphs
 - **Release updates:** Watch releases on this repo (`Watch -> Custom -> Releases`) for Day-0 MoE support and `v2.x` updates.
 - **Commercial & custom inference:** Running large MoEs on-prem, building AI workstations, or need Day-0 consumer-GPU bring-up and custom kernel work? Reach out at <andy@v3sr.ca>.
 
-Thanks to [thereisnotime](https://github.com/thereisnotime) ([#1](https://github.com/V3sr/chonk.cpp/pull/1), [#2](https://github.com/V3sr/chonk.cpp/pull/2), [#3](https://github.com/V3sr/chonk.cpp/issues/3), [#4](https://github.com/V3sr/chonk.cpp/pull/4)), [endursa](https://github.com/endursa) ([#5](https://github.com/V3sr/chonk.cpp/issues/5)), [lesterppo](https://github.com/lesterppo) ([#6](https://github.com/V3sr/chonk.cpp/issues/6), [#11](https://github.com/V3sr/chonk.cpp/pull/11)), and [SampleGHUsername](https://github.com/SampleGHUsername) ([#8](https://github.com/V3sr/chonk.cpp/issues/8), [#9](https://github.com/V3sr/chonk.cpp/issues/9)).
+Thanks to [thereisnotime](https://github.com/thereisnotime) ([#1](https://github.com/V3sr/chonk.cpp/pull/1), [#2](https://github.com/V3sr/chonk.cpp/pull/2), [#3](https://github.com/V3sr/chonk.cpp/issues/3), [#4](https://github.com/V3sr/chonk.cpp/pull/4)), [endursa](https://github.com/endursa) ([#5](https://github.com/V3sr/chonk.cpp/issues/5)), [lesterppo](https://github.com/lesterppo) ([#6](https://github.com/V3sr/chonk.cpp/issues/6), [#11](https://github.com/V3sr/chonk.cpp/pull/11)), [SampleGHUsername](https://github.com/SampleGHUsername) ([#8](https://github.com/V3sr/chonk.cpp/issues/8), [#9](https://github.com/V3sr/chonk.cpp/issues/9)), [Mechazawa](https://github.com/Mechazawa) ([#10](https://github.com/V3sr/chonk.cpp/pull/10)), [jaw2ay](https://github.com/jaw2ay) ([#12](https://github.com/V3sr/chonk.cpp/issues/12)), [nqzssss](https://github.com/nqzssss) ([#13](https://github.com/V3sr/chonk.cpp/pull/13)), [carteakey](https://github.com/carteakey) ([#14](https://github.com/V3sr/chonk.cpp/pull/14), [#16](https://github.com/V3sr/chonk.cpp/pull/16)), and [ppgsew](https://github.com/ppgsew) ([#17](https://github.com/V3sr/chonk.cpp/issues/17)).
 
 [MIT](LICENSE) · Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) by the ggml authors. [NemoChonk weights](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md) © 2026 Mistral · [Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B) Apache-2.0.

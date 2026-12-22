@@ -1,10 +1,10 @@
-# chonk.cpp v2.0.0 Prebuilt Release Architecture
+# chonk.cpp v2.0.x Prebuilt Release Architecture
 
 chonk.cpp ships prebuilt binaries and 1-line installers alongside the cross-platform GPU tier launcher so users do not need to clone `llama.cpp`, apply patches, or compile CUDA manually.
 
 ## Release Artifacts
 
-Each manual `workflow_dispatch` release build produces four self-contained archives from pinned `llama.cpp` base commit `80ca635e13fe0baadbb82861e5937b0400ce7ba2` with consolidated `patches/chonk-v2.0.patch` (unified engine commit `2f2ac13f27b785c79689b4f5bd628d173b51230e`), verified against `SHA256SUMS.txt` and bound to the exact built commit SHA:
+Each manual `workflow_dispatch` release build produces four self-contained archives from pinned `llama.cpp` base commit `80ca635e13fe0baadbb82861e5937b0400ce7ba2` with consolidated `patches/chonk-v2.0.patch` (unified engine base `2f2ac13f27b785c79689b4f5bd628d173b51230e`) followed by `patches/chonk-v2.0.1-fixes.patch`, [`patches/nemochonk-sparse-fattn.patch`](../patches/nemochonk-sparse-fattn.patch) (backport of open upstream PR [ggml-org/llama.cpp#35176](https://github.com/ggml-org/llama.cpp/pull/35176)), and [`patches/chonk-v2.0-mmproj-on-demand.patch`](../patches/chonk-v2.0-mmproj-on-demand.patch), verified against `SHA256SUMS.txt` and bound to the exact commit SHA and patch SHA-256 hashes in `BUNDLE_INFO.txt`:
 
 - `linux-x64-cuda`: Portable x86-64 AVX2/FMA Ubuntu binaries (`llama-server`, `llama-cli`, `llama-perplexity`) for `sm_75;sm_86;sm_89;sm_120a-real` (`-DCHONK_SM120A_MXFP4_TC=ON`, NCCL disabled), bundled CUDA 12.8 shared runtime libs, `chonk_launch.py`, `scripts/run_chonk.sh`, `LICENSE`, and `LICENSE-llama.cpp.txt`.
 - `windows-x64-cuda`: Portable x86-64 AVX2/FMA Windows binaries (`llama-server.exe`, `llama-cli.exe`, `llama-perplexity.exe`), CUDA 12.8 runtime DLLs, `chonk_launch.py`, `LICENSE`, and `LICENSE-llama.cpp.txt`.
@@ -13,8 +13,8 @@ Each manual `workflow_dispatch` release build produces four self-contained archi
 
 ## Patch Mode
 
-- Default `v2.0.0` builds (`use_v2_0_engine=true`) apply the single consolidated `patches/chonk-v2.0.patch` (engine `2f2ac13`) directly onto pinned `llama.cpp` `80ca635e13fe0baadbb82861e5937b0400ce7ba2`.
-- Setting `use_v2_0_engine=false` preserves the legacy `v1.1`/`v1.2` hotfix path (`release_bundle/chonk-v1.1.patch`, plus optional `patches/chonk-v2-broadening.patch` and `patches/chonk-v2-sniper-strikes.patch`).
+- Default `v2.0.x` builds (`use_v2_0_engine=true`) apply `patches/chonk-v2.0.patch` (engine base `2f2ac13`), `patches/chonk-v2.0.1-fixes.patch`, `patches/nemochonk-sparse-fattn.patch` (backport of open upstream PR `ggml-org/llama.cpp#35176`), and `patches/chonk-v2.0-mmproj-on-demand.patch` directly onto pinned `llama.cpp` `80ca635e13fe0baadbb82861e5937b0400ce7ba2`.
+- Setting `use_v2_0_engine=false` preserves the legacy `v1.1`/`v1.2` hotfix path (`release_bundle/chonk-v1.1.patch`, plus optional `patches/chonk-v2-broadening.patch` and `patches/chonk-v2-sniper-strikes.patch`). The `v2.0.1` follow-up patches are not applied on this path.
 
 ## 1-Line Public Installers
 

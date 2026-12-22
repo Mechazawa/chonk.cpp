@@ -427,12 +427,22 @@ def test_release_workflow_v2_0_engine_p0_p1_gates() -> None:
 
     build_steps = data["jobs"]["build"]["steps"]
     step_runs = "\n".join(s.get("run", "") for s in build_steps)
-    assert "patches/chonk-v2.0.patch" in step_runs
+    for patch_rel in (
+        "patches/chonk-v2.0.patch",
+        "patches/chonk-v2.0.1-fixes.patch",
+        "patches/nemochonk-sparse-fattn.patch",
+        "patches/chonk-v2.0-mmproj-on-demand.patch",
+    ):
+        assert (ROOT / patch_rel).is_file(), f"Missing {patch_rel}"
+        assert patch_rel in step_runs
     assert "-DCHONK_SM120A_MXFP4_TC=ON" in step_runs
     assert "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON" in step_runs
     assert "-DCMAKE_CUDA_FLAGS=--threads 0" in step_runs
     assert "-DLLAMA_BUILD_COMMIT=" in step_runs
     assert "engine_commit=" in step_runs
+    assert step_runs.count("apply_v2_0_1_fixes") == 2
+    assert step_runs.count("apply_nemochonk_sparse_fattn") == 2
+    assert step_runs.count("apply_mmproj_on_demand") == 2
     # P0.5 license packaging: both Linux and Windows archives must bundle MIT LICENSE + upstream llama.cpp LICENSE
     linux_pkg = next(s["run"] for s in build_steps if s.get("name") == "Stage and package bundle (Linux)")
     win_pkg = next(s["run"] for s in build_steps if s.get("name") == "Stage and package bundle (Windows)")
@@ -440,3 +450,10 @@ def test_release_workflow_v2_0_engine_p0_p1_gates() -> None:
     assert 'cp llama_src/LICENSE "${STAGE}/LICENSE-llama.cpp.txt"' in linux_pkg
     assert 'Copy-Item "LICENSE" (Join-Path $stage "LICENSE") -Force' in win_pkg
     assert 'Copy-Item "llama_src\\LICENSE" (Join-Path $stage "LICENSE-llama.cpp.txt") -Force' in win_pkg
+    for hash_key in (
+        "chonk_v2_0_1_fixes_sha256",
+        "nemochonk_sparse_fattn_sha256",
+        "chonk_v2_0_mmproj_on_demand_sha256",
+    ):
+        assert hash_key in linux_pkg
+        assert hash_key in win_pkg

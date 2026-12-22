@@ -323,14 +323,26 @@ def test_native_build_warns_about_host_isa_sigill_risk(tmp_path: Path) -> None:
     assert "warning: native CPU build" not in explicit.stderr
 
 
-def test_v2_0_flag_applies_consolidated_patch_and_enables_cuda_v2_flags(tmp_path: Path) -> None:
+def test_v2_0_flag_applies_v2_0_1_stack_and_enables_cuda_v2_flags(tmp_path: Path) -> None:
     lines = _ok(_run(tmp_path, "--v2.0", "--portable", "--cuda-archs", "all", gpu_caps=["8.6"]))
     cmds = _cmd_lines(lines)
     applies = [c for c in cmds if " apply " in c]
-    assert len(applies) == 1
-    assert applies[0].endswith("patches/chonk-v2.0.patch")
-
+    expected_patches = [
+        "patches/chonk-v2.0.patch",
+        "patches/chonk-v2.0.1-fixes.patch",
+        "patches/nemochonk-sparse-fattn.patch",
+        "patches/chonk-v2.0-mmproj-on-demand.patch",
+    ]
+    assert len(applies) == len(expected_patches)
+    for idx, suffix in enumerate(expected_patches):
+        assert applies[idx].endswith(suffix), f"idx={idx}: {applies[idx]}"
+        expected_ws = "--whitespace=nowarn" if idx == 0 else "--whitespace=error"
+        assert expected_ws in applies[idx]
     cfg = _configure_line(lines)
+    for idx in range(len(applies) - 1):
+        assert cmds.index(applies[idx]) < cmds.index(applies[idx + 1])
+    assert cmds.index(applies[-1]) < cmds.index(cfg)
+
     assert "-DLLAMA_BUILD_COMMIT=2f2ac13f27b785c79689b4f5bd628d173b51230e" in cfg
     assert "-DCMAKE_DISABLE_FIND_PACKAGE_NCCL=ON" in cfg
     assert "-DCMAKE_CUDA_FLAGS=--threads 0" in cfg
@@ -340,3 +352,149 @@ def test_v2_0_flag_applies_consolidated_patch_and_enables_cuda_v2_flags(tmp_path
     cfg_3090 = _configure_line(_ok(_run(tmp_path, "--v2.0", "--portable", gpu_caps=["8.6"])))
     assert "-DLLAMA_BUILD_COMMIT=2f2ac13f27b785c79689b4f5bd628d173b51230e" in cfg_3090
     assert "-DCHONK_SM120A_MXFP4_TC=ON" not in cfg_3090
+
+
+def _find_pinned_llama_repo() -> Path | None:
+    candidates: list[Path] = []
+    env_repo = os.environ.get("CHONK_LLAMA_SRC")
+    if env_repo:
+        candidates.append(Path(env_repo))
+    candidates.append(ROOT / "llama_src")
+    for candidate in candidates:
+        if not (candidate / ".git").exists():
+            continue
+        check = subprocess.run(
+            ["git", "-C", str(candidate), "cat-file", "-e", f"{PINNED_SHA}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if check.returncode == 0:
+            return candidate
+    return None
+
+
+def _run_prepare_v2_0(tmp_path: Path, src: Path) -> subprocess.CompletedProcess[str]:
+    """Invoke prepare_source directly with fake cmake/nvcc so no compile runs."""
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir(exist_ok=True)
+    _write_tool(bin_dir, "cmake", "exit 0")
+    _write_tool(bin_dir, "nvcc", "exit 0")
+    _write_tool(bin_dir, "nvidia-smi", "echo '8.9'")
+    _write_tool(bin_dir, "ldconfig", f"printf '%s\\n' '{LIBCUDA_PRESENT}'")
+
+    sys_dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([str(bin_dir), *sys_dirs])
+    for var in ("CMAKE_CUDA_ARCHITECTURES", "CMAKE_BUILD_TYPE", "BUILD_JOBS",
+                "LLAMA_CPP_BASE_SHA", "LLAMA_CPP_REPO"):
+        env.pop(var, None)
+
+    return subprocess.run(
+        [BASH, str(BUILD_LINUX_SH), "--v2.0", "--portable", "--src", str(src), "--build-dir", str(tmp_path / "build")],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env=env,
+        cwd=str(tmp_path),
+    )
+
+
+def _clone_pinned_worktree(repo: Path, dst: Path) -> None:
+    subprocess.run(
+        ["git", "clone", "--shared", "--no-checkout", str(repo), str(dst)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(["git", "-C", str(dst), "checkout", "--detach", PINNED_SHA], check=True, capture_output=True)
+
+
+def test_v2_0_stack_rerun_guard_incremental_and_corruption_checks(tmp_path: Path) -> None:
+    repo = _find_pinned_llama_repo()
+    if repo is None:
+        pytest.skip("Set CHONK_LLAMA_SRC to a local checkout containing the pinned base commit")
+
+    # 1. Clean base -> applies all 4 patches; second run reports full stack already applied.
+    src = tmp_path / "llama_full"
+    _clone_pinned_worktree(repo, src)
+    first = _run_prepare_v2_0(tmp_path, src)
+    assert first.returncode == 0, first.stderr
+    for name in (
+        "chonk-v2.0.patch",
+        "chonk-v2.0.1-fixes.patch",
+        "nemochonk-sparse-fattn.patch",
+        "chonk-v2.0-mmproj-on-demand.patch",
+    ):
+        assert f"Applied: {name}" in first.stdout
+
+    second = _run_prepare_v2_0(tmp_path, src)
+    assert second.returncode == 0, second.stderr
+    assert (
+        "Already applied: chonk-v2.0.patch + chonk-v2.0.1-fixes.patch + "
+        "nemochonk-sparse-fattn.patch + chonk-v2.0-mmproj-on-demand.patch"
+    ) in second.stdout
+
+    # 2. Tree at depth 3 (missing --mmproj-on-demand) must NOT silently skip patch 4!
+    depth3 = tmp_path / "llama_depth3"
+    _clone_pinned_worktree(repo, depth3)
+    for rel, ws in (
+        ("patches/chonk-v2.0.patch", "nowarn"),
+        ("patches/chonk-v2.0.1-fixes.patch", "error"),
+        ("patches/nemochonk-sparse-fattn.patch", "error"),
+    ):
+        subprocess.run(
+            ["git", "-C", str(depth3), "apply", f"--whitespace={ws}", str(ROOT / rel)],
+            check=True,
+            capture_output=True,
+        )
+    upgrade = _run_prepare_v2_0(tmp_path, depth3)
+    assert upgrade.returncode == 0, upgrade.stderr
+    assert "Already applied: chonk-v2.0.patch + chonk-v2.0.1-fixes.patch + nemochonk-sparse-fattn.patch" in upgrade.stdout
+    assert "Applied: chonk-v2.0-mmproj-on-demand.patch" in upgrade.stdout
+
+    # 3. Corrupted tree (only the 3 sparse-patched files without base v2.0) must be rejected.
+    sparse_only = tmp_path / "llama_sparse_only"
+    _clone_pinned_worktree(repo, sparse_only)
+    for rel in ("src/llama-graph.cpp", "src/llama-graph.h", "src/models/nemochonk.cpp"):
+        shutil.copyfile(src / rel, sparse_only / rel)
+    bad = _run_prepare_v2_0(tmp_path, sparse_only)
+    assert bad.returncode != 0
+    assert "partially patched" in bad.stderr
+
+    # 4. Partial combined tree missing one non-overlapping v2.0 file must be rejected.
+    missing_one = tmp_path / "llama_missing_one"
+    _clone_pinned_worktree(repo, missing_one)
+    assert _run_prepare_v2_0(tmp_path, missing_one).returncode == 0
+    v2_0_patch_text = (ROOT / "patches" / "chonk-v2.0.patch").read_text(encoding="utf-8")
+    excluded = {
+        "common/arg.cpp",
+        "common/common.h",
+        "src/llama-moe-cache.cpp",
+        "src/llama-graph.cpp",
+        "src/llama-graph.h",
+        "src/models/nemochonk.cpp",
+        "tools/mtmd/mtmd.cpp",
+        "tools/mtmd/mtmd.h",
+        "tools/mtmd/mtmd-subcontext.cpp",
+        "tools/mtmd/mtmd-subcontext.h",
+        "tools/server/server-context.cpp",
+    }
+    non_overlap = None
+    for m in re.finditer(r"^diff --git a/(.+?) b/\1$", v2_0_patch_text, flags=re.MULTILINE):
+        if m.group(1) not in excluded:
+            non_overlap = m.group(1)
+            break
+    assert non_overlap is not None
+    in_head = subprocess.run(
+        ["git", "-C", str(missing_one), "cat-file", "-e", f"HEAD:{non_overlap}"],
+        capture_output=True,
+        check=False,
+    )
+    if in_head.returncode == 0:
+        subprocess.run(["git", "-C", str(missing_one), "checkout", "--", non_overlap], check=True, capture_output=True)
+    else:
+        (missing_one / non_overlap).unlink()
+    bad_partial = _run_prepare_v2_0(tmp_path, missing_one)
+    assert bad_partial.returncode != 0
+    assert "partially patched" in bad_partial.stderr
